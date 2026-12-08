@@ -14,13 +14,19 @@ import { toast } from 'sonner';
 import { StatusBadge } from '@/components/StatusBadge';
 import { FileText, DollarSign, Clock, CheckCircle, Wallet, Receipt, AlertCircle, IndianRupee } from 'lucide-react';
 import { DashboardLayout, adminNavItems, auditorNavItems } from '@/components/DashboardLayout';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+// Typed client is stale until `supabase gen types` is re-run; use an untyped handle for new tables/views.
+const db = supabase as unknown as SupabaseClient;
+
+const GLASS = 'rounded-2xl border border-white/50 bg-white/30 shadow-lg shadow-indigo-900/10 backdrop-blur-xl';
 
 export default function PaymentsDashboard() {
   const { user, userRole } = useAuth();
   const [invoices, setInvoices] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  
+
   // Dialog States
   const [paymentDialog, setPaymentDialog] = useState<{ open: boolean; invoice: any }>({ open: false, invoice: null });
   const [paymentStatus, setPaymentStatus] = useState<string>('');
@@ -64,20 +70,54 @@ export default function PaymentsDashboard() {
       setStats({ total, pending, paid, totalAmount });
 
       if (userRole === 'auditor') {
-        const { data: assignmentsData, error: assignmentsError } = await supabase
-          .from('assignments')
-          .select('*')
-          .eq('allotted_to', user?.id)
-          .eq('status', 'completed');
+        // Every confirmed/completed seat this auditor holds, on completed assignments.
+        const { data: seats, error: seatsError } = await db
+          .from('assignment_resources')
+          .select(`
+            id, assignment_id, role, status,
+            assignment:assignments(
+              id, client_name, branch_name, status, resources_required,
+              ope, reimbursement_food, reimbursement_courier, reimbursement_conveyance
+            )
+          `)
+          .eq('auditor_id', user?.id)
+          .in('status', ['confirmed', 'completed']);
+        if (seatsError) throw seatsError;
 
-        if (assignmentsError) throw assignmentsError;
+        // Server-computed fee per seat (fixed fee, approved mandays x day rate, or pro-rated month).
+        const { data: earnings, error: earningsError } = await db
+          .from('auditor_earnings')
+          .select('resource_id, gross_fee, rate_type, rate_amount, mandays_approved')
+          .eq('auditor_id', user?.id);
+        if (earningsError) throw earningsError;
+        const earningsByResource = new Map<string, any>((earnings || []).map((e: any) => [e.resource_id, e]));
 
-        const invoiceAssignmentIds = invoicesData?.map(i => i.assignment_id) || [];
-        const availableAssignments = assignmentsData?.filter(
-          a => !invoiceAssignmentIds.includes(a.id)
-        ) || [];
-        
-        setAssignments(availableAssignments);
+        const invoicedIds = new Set((invoicesData || []).map(i => i.assignment_id));
+        const available = (seats || [])
+          .filter((r: any) => r.assignment?.status === 'completed' && !invoicedIds.has(r.assignment_id))
+          .map((r: any) => {
+            const a = r.assignment;
+            const e = earningsByResource.get(r.id);
+            // Reimbursements are paid to the team lead (or the sole auditor) only.
+            const ope =
+              r.role === 'team_lead' || (a.resources_required ?? 1) <= 1
+                ? Number(a.ope || 0) + Number(a.reimbursement_food || 0) +
+                Number(a.reimbursement_courier || 0) + Number(a.reimbursement_conveyance || 0)
+                : 0;
+            return {
+              id: r.assignment_id,
+              resource_id: r.id,
+              client_name: a.client_name,
+              branch_name: a.branch_name,
+              fees: Number(e?.gross_fee || 0),
+              ope,
+              rate_type: e?.rate_type,
+              rate_amount: e?.rate_amount,
+              mandays_approved: Number(e?.mandays_approved || 0),
+            };
+          });
+
+        setAssignments(available);
       }
     } catch (error: any) {
       toast.error(error.message);
@@ -97,21 +137,27 @@ export default function PaymentsDashboard() {
 
   const handleCreateInvoice = async (assignment: any) => {
     try {
-      const totalAmount = parseFloat(assignment.fees) + parseFloat(assignment.ope || 0);
+      const baseAmount = Number(assignment.fees);
+      if (!(baseAmount > 0)) {
+        toast.error('No approved earnings on this assignment yet. Ask the admin to approve your attendance.');
+        return;
+      }
+      const opeAmount = Number(assignment.ope || 0);
       const tdsRate = 10;
-      const tdsAmount = calculateTDS(totalAmount, tdsRate);
-      const netPayable = totalAmount - tdsAmount;
+      // TDS applies to the professional fee only, not to reimbursed expenses.
+      const tdsAmount = calculateTDS(baseAmount, tdsRate);
 
+      // The database recomputes fee, OPE cap, TDS and net on insert; these values are display-only hints.
       const { error } = await supabase.from('invoices').insert({
         assignment_id: assignment.id,
         auditor_id: user?.id,
         invoice_number: generateInvoiceNumber(),
-        base_amount: parseFloat(assignment.fees),
-        ope_amount: parseFloat(assignment.ope || 0),
-        total_amount: totalAmount,
+        base_amount: baseAmount,
+        ope_amount: opeAmount,
+        total_amount: baseAmount + opeAmount,
         tds_rate: tdsRate,
         tds_amount: tdsAmount,
-        net_payable: netPayable,
+        net_payable: baseAmount + opeAmount - tdsAmount,
       });
 
       if (error) throw error;
@@ -125,14 +171,14 @@ export default function PaymentsDashboard() {
 
   const handleUpdatePayment = async () => {
     if (!paymentDialog.invoice?.id || !paymentStatus) return;
-    
+
     try {
-      const updateData: any = { 
+      const updateData: any = {
         payment_status: paymentStatus,
         payment_reference: paymentRef || null,
-        payment_remarks: paymentRemarks || null 
+        payment_remarks: paymentRemarks || null
       };
-      
+
       if (paymentStatus === 'paid') {
         updateData.payment_date = new Date().toISOString().split('T')[0];
       }
@@ -187,141 +233,156 @@ export default function PaymentsDashboard() {
   // AUDITOR VIEW
   // ==========================================
   if (userRole === 'auditor') {
+    const inr = (n: number) => `₹ ${Number(n || 0).toLocaleString('en-IN')}`;
+    const fdate = (d?: string) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
+    const tiles = [
+      { label: 'Total billed', value: inr(stats.totalAmount), span: 'col-span-2 md:col-span-1' },
+      { label: 'Pending clearance', value: `${stats.pending} invoice${stats.pending === 1 ? '' : 's'}`, span: '' },
+      { label: 'Paid', value: `${stats.paid} invoice${stats.paid === 1 ? '' : 's'}`, span: '' },
+    ];
     return (
       <DashboardLayout title="My Earnings" navItems={navItems} activeTab="payments">
-        <div className="space-y-8 max-w-7xl mx-auto">
-          
-          {/* Auditor Stats */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card className="bg-gradient-to-br from-primary/5 to-primary/10 border-primary/20">
-              <CardHeader className="pb-2">
-                <CardDescription className="text-primary/80 font-medium">Total Billed</CardDescription>
-                <CardTitle className="text-3xl flex items-center gap-2 text-primary">
-                  <Wallet className="h-6 w-6" />
-                  ₹ {stats.totalAmount.toLocaleString('en-IN')}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Pending Clearance</CardDescription>
-                <CardTitle className="text-3xl flex items-center gap-2">
-                  <Clock className="h-6 w-6 text-amber-500" />
-                  {stats.pending} Invoices
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Successfully Paid</CardDescription>
-                <CardTitle className="text-3xl flex items-center gap-2">
-                  <CheckCircle className="h-6 w-6 text-green-500" />
-                  {stats.paid} Invoices
-                </CardTitle>
-              </CardHeader>
-            </Card>
+        <div className="relative isolate mx-auto w-full max-w-[1600px] min-w-0 space-y-6 py-1">
+          <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+            <div className="absolute -left-16 top-10 h-80 w-80 rounded-full bg-indigo-500/60 blur-3xl" />
+            <div className="absolute right-0 top-1/3 h-96 w-96 rounded-full bg-sky-400/60 blur-3xl" />
+            <div className="absolute bottom-10 left-1/4 h-80 w-80 rounded-full bg-fuchsia-400/40 blur-3xl" />
           </div>
 
-          {/* Pending Invoices to Generate */}
-          <div className="space-y-4">
+          {/* Stats */}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+            {tiles.map((t) => (
+              <div key={t.label} className={`${GLASS} p-4 ${t.span}`}>
+                <p className="text-sm text-slate-600">{t.label}</p>
+                <p className="mt-1 break-words text-2xl font-semibold text-slate-900">{t.value}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Available for invoicing */}
+          <div className="space-y-3">
             <div>
-              <h2 className="text-xl font-bold tracking-tight">Available for Invoicing</h2>
-              <p className="text-sm text-muted-foreground">Completed assignments that are ready to be billed.</p>
+              <h2 className="text-lg font-semibold text-slate-900">Available for invoicing</h2>
+              <p className="text-sm text-slate-600">Completed assignments that are ready to be billed.</p>
             </div>
-            
+
             {assignments.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(320px,1fr))]">
                 {assignments.map((assignment) => {
-                  const total = parseFloat(assignment.fees) + parseFloat(assignment.ope || 0);
-                  const net = total - calculateTDS(total, 10);
+                  const total = Number(assignment.fees) + Number(assignment.ope || 0);
+                  const net = total - calculateTDS(Number(assignment.fees), 10);
                   return (
-                    <Card key={assignment.id} className="border-primary/20 shadow-sm hover:shadow-md transition-shadow">
-                      <CardHeader className="pb-3">
-                        <CardTitle className="text-lg">{assignment.client_name}</CardTitle>
-                        <CardDescription>{assignment.branch_name}</CardDescription>
-                      </CardHeader>
-                      <CardContent className="pb-3">
-                        <div className="flex justify-between text-sm mb-1">
-                          <span className="text-muted-foreground">Base Fee:</span>
-                          <span>₹ {Number(assignment.fees).toLocaleString('en-IN')}</span>
+                    <article key={assignment.id} className={`${GLASS} min-w-0 p-4`}>
+                      <h3 className="break-words text-base font-semibold text-slate-900">{assignment.client_name}</h3>
+                      <p className="break-words text-sm text-slate-600">{assignment.branch_name}</p>
+                      <div className="mt-3 space-y-1.5 text-sm">
+                        <div className="flex justify-between gap-3">
+                          <span className="min-w-0 text-slate-600">
+                            {assignment.rate_type === 'per_day'
+                              ? `Fee (${assignment.mandays_approved} approved mandays × ₹${Number(assignment.rate_amount || 0).toLocaleString('en-IN')})`
+                              : 'Base fee'}
+                          </span>
+                          <span className="shrink-0 font-medium">{inr(assignment.fees)}</span>
                         </div>
                         {assignment.ope > 0 && (
-                          <div className="flex justify-between text-sm mb-1">
-                            <span className="text-muted-foreground">OPE:</span>
-                            <span>₹ {Number(assignment.ope).toLocaleString('en-IN')}</span>
+                          <div className="flex justify-between gap-3">
+                            <span className="text-slate-600">OPE</span>
+                            <span className="shrink-0 font-medium">{inr(assignment.ope)}</span>
                           </div>
                         )}
-                        <div className="flex justify-between text-sm font-semibold text-primary pt-2 border-t mt-2">
-                          <span>Est. Net Payable:</span>
-                          <span>₹ {net.toLocaleString('en-IN')}</span>
+                        <div className="flex justify-between gap-3 border-t border-white/60 pt-2 font-semibold text-indigo-700">
+                          <span>Est. net payable</span>
+                          <span>{inr(net)}</span>
                         </div>
-                      </CardContent>
-                      <CardFooter>
-                        <Button className="w-full" onClick={() => handleCreateInvoice(assignment)}>
-                          <Receipt className="h-4 w-4 mr-2" /> Generate Invoice
-                        </Button>
-                      </CardFooter>
-                    </Card>
+                      </div>
+                      <Button className="mt-4 h-11 w-full rounded-xl bg-indigo-600 font-medium hover:bg-indigo-700" onClick={() => handleCreateInvoice(assignment)}>
+                        Generate invoice
+                      </Button>
+                    </article>
                   );
                 })}
               </div>
             ) : (
-              <Card className="border-dashed">
-                <CardContent className="flex flex-col items-center justify-center p-8 text-center">
-                  <AlertCircle className="h-10 w-10 text-muted-foreground mb-4 opacity-50" />
-                  <h3 className="text-lg font-medium">All caught up!</h3>
-                  <p className="text-sm text-muted-foreground max-w-sm mt-1">
-                    You have no pending assignments to invoice. Complete more audits to generate new invoices.
-                  </p>
-                </CardContent>
-              </Card>
+              <div className={`${GLASS} border-dashed p-8 text-center`}>
+                <h3 className="text-lg font-medium text-slate-900">All caught up!</h3>
+                <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">
+                  You have no pending assignments to invoice. Complete more audits to generate new invoices.
+                </p>
+              </div>
             )}
           </div>
 
-          {/* Auditor Invoice History */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Invoice History</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Invoice #</TableHead>
-                      <TableHead>Assignment</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
-                      <TableHead className="text-right">TDS (10%)</TableHead>
-                      <TableHead className="text-right font-bold">Net</TableHead>
-                      <TableHead className="text-center">Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {invoices.length === 0 && (
-                      <TableRow><TableCell colSpan={7} className="text-center py-6 text-muted-foreground">No invoices generated yet.</TableCell></TableRow>
-                    )}
-                    {invoices.map((invoice) => (
-                      <TableRow key={invoice.id}>
-                        <TableCell className="font-mono text-xs">{invoice.invoice_number}</TableCell>
-                        <TableCell>
-                          <div className="font-medium truncate max-w-[200px]">{invoice.assignment?.client_name}</div>
-                          <div className="text-xs text-muted-foreground truncate max-w-[200px]">{invoice.assignment?.branch_name}</div>
-                        </TableCell>
-                        <TableCell className="text-sm">{invoice.invoice_date ? new Date(invoice.invoice_date).toLocaleDateString('en-IN') : 'N/A'}</TableCell>
-                        <TableCell className="text-right text-sm">₹ {Number(invoice.total_amount).toLocaleString('en-IN')}</TableCell>
-                        <TableCell className="text-right text-sm text-red-500">-₹ {Number(invoice.tds_amount).toLocaleString('en-IN')}</TableCell>
-                        <TableCell className="text-right font-bold text-primary">₹ {Number(invoice.net_payable).toLocaleString('en-IN')}</TableCell>
-                        <TableCell className="text-center">
-                          <StatusBadge status={invoice.payment_status} />
-                        </TableCell>
+          {/* Invoice history */}
+          <div className="space-y-3">
+            <h2 className="text-lg font-semibold text-slate-900">Invoice history</h2>
+
+            {invoices.length === 0 ? (
+              <div className={`${GLASS} p-8 text-center text-sm text-slate-600`}>No invoices generated yet.</div>
+            ) : (
+              <>
+                {/* Phones: one card per invoice */}
+                <div className="grid gap-3 md:hidden">
+                  {invoices.map((invoice) => (
+                    <article key={invoice.id} className={`${GLASS} min-w-0 p-4`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="break-words font-semibold text-slate-900">{invoice.assignment?.client_name}</p>
+                          <p className="break-words text-xs text-slate-600">{invoice.assignment?.branch_name}</p>
+                        </div>
+                        <StatusBadge status={invoice.payment_status} />
+                      </div>
+                      <p className="mt-2 break-all font-mono text-[11px] text-slate-500">{invoice.invoice_number}</p>
+                      <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+                        <div><dt className="text-xs text-slate-500">Date</dt><dd>{fdate(invoice.invoice_date)}</dd></div>
+                        <div><dt className="text-xs text-slate-500">Expected payout</dt><dd>{invoice.payment_status === 'paid' ? 'Paid' : fdate(invoice.expected_payment_date)}</dd></div>
+                        <div><dt className="text-xs text-slate-500">Amount</dt><dd>{inr(invoice.total_amount)}</dd></div>
+                        <div><dt className="text-xs text-slate-500">TDS (10%)</dt><dd className="text-red-600">-{inr(invoice.tds_amount)}</dd></div>
+                      </dl>
+                      <div className="mt-3 flex items-center justify-between border-t border-white/60 pt-2">
+                        <span className="text-sm text-slate-600">Net</span>
+                        <span className="text-lg font-bold text-indigo-700">{inr(invoice.net_payable)}</span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                {/* Tablet and up: frosted table */}
+                <div className={`${GLASS} hidden overflow-hidden md:block`}>
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="border-white/50">
+                        <TableHead>Invoice #</TableHead>
+                        <TableHead>Assignment</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead className="text-right">Amount</TableHead>
+                        <TableHead className="text-right">TDS (10%)</TableHead>
+                        <TableHead className="text-right font-bold">Net</TableHead>
+                        <TableHead>Expected payout</TableHead>
+                        <TableHead className="text-center">Status</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </CardContent>
-          </Card>
+                    </TableHeader>
+                    <TableBody>
+                      {invoices.map((invoice) => (
+                        <TableRow key={invoice.id} className="border-white/40 hover:bg-white/30">
+                          <TableCell className="font-mono text-xs">{invoice.invoice_number}</TableCell>
+                          <TableCell>
+                            <div className="max-w-[200px] truncate font-medium">{invoice.assignment?.client_name}</div>
+                            <div className="max-w-[200px] truncate text-xs text-muted-foreground">{invoice.assignment?.branch_name}</div>
+                          </TableCell>
+                          <TableCell className="text-sm">{fdate(invoice.invoice_date)}</TableCell>
+                          <TableCell className="text-right text-sm">{inr(invoice.total_amount)}</TableCell>
+                          <TableCell className="text-right text-sm text-red-600">-{inr(invoice.tds_amount)}</TableCell>
+                          <TableCell className="text-right font-bold text-indigo-700">{inr(invoice.net_payable)}</TableCell>
+                          <TableCell className="text-sm">{invoice.payment_status === 'paid' ? 'Paid' : fdate(invoice.expected_payment_date)}</TableCell>
+                          <TableCell className="text-center"><StatusBadge status={invoice.payment_status} /></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </DashboardLayout>
     );
@@ -333,7 +394,7 @@ export default function PaymentsDashboard() {
   return (
     <DashboardLayout title="Platform Finance" navItems={navItems} activeTab="payments">
       <div className="space-y-8 max-w-7xl mx-auto">
-        
+
         {/* Admin Stats */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Card>
@@ -456,7 +517,7 @@ export default function PaymentsDashboard() {
                 Process payment for {paymentDialog.invoice?.auditor?.full_name}
               </DialogDescription>
             </DialogHeader>
-            
+
             <div className="grid gap-4 py-4">
               <div className="bg-muted/50 p-3 rounded-md flex justify-between items-center border">
                 <div>
@@ -489,9 +550,9 @@ export default function PaymentsDashboard() {
               {paymentStatus === 'paid' && (
                 <div className="grid gap-2 animate-in fade-in zoom-in duration-200">
                   <Label htmlFor="ref">Transaction Reference (UTR)</Label>
-                  <Input 
-                    id="ref" 
-                    placeholder="e.g., UPI/2390192039..." 
+                  <Input
+                    id="ref"
+                    placeholder="e.g., UPI/2390192039..."
                     value={paymentRef}
                     onChange={(e) => setPaymentRef(e.target.value)}
                   />
@@ -500,9 +561,9 @@ export default function PaymentsDashboard() {
 
               <div className="grid gap-2">
                 <Label htmlFor="remarks">Remarks (Optional)</Label>
-                <Textarea 
-                  id="remarks" 
-                  placeholder="Add any internal notes or message to auditor..." 
+                <Textarea
+                  id="remarks"
+                  placeholder="Add any internal notes or message to auditor..."
                   value={paymentRemarks}
                   onChange={(e) => setPaymentRemarks(e.target.value)}
                   className="resize-none"

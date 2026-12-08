@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
@@ -7,10 +7,20 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Input } from '@/components/ui/input';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { AssignmentCard, assignmentCode, assignmentDays, preloadAssignmentDetail } from '@/components/AssignmentCard';
 import { Badge } from '@/components/ui/badge';
-import { MapPin, IndianRupee, Briefcase, GraduationCap, Clock, Calendar, ArrowRight, Shield, AlertTriangle } from 'lucide-react';
+import { Briefcase, AlertTriangle, Search, SlidersHorizontal, ArrowDownWideNarrow } from 'lucide-react';
 import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
-import { format } from 'date-fns';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Field Verification = field/verification-style work; the rest is split by length of stay.
+const isFieldWork = (a: any) => /field|mystery|contact point|kyc|vendor/i.test(a.audit_type || '');
+const bucketOf = (a: any): 'short' | 'long' | 'field' =>
+  isFieldWork(a) ? 'field' : (assignmentDays(a) ?? 1) >= 30 ? 'long' : 'short';
 
 export default function AuditorAvailableJobsPage() {
   const { user } = useAuth();
@@ -20,6 +30,11 @@ export default function AuditorAvailableJobsPage() {
   const [filterCity, setFilterCity] = useState<string>('all');
   const [filterState, setFilterState] = useState<string>('all');
   const [filterAuditType, setFilterAuditType] = useState<string>('all');
+  const [tab, setTab] = useState<'short' | 'long' | 'field'>('short');
+  const [query, setQuery] = useState('');
+  const [showSearch, setShowSearch] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [sortBy, setSortBy] = useState<'date' | 'pay' | 'new'>('date');
 
   const { data: profile, isLoading: isProfileLoading } = useQuery({
     queryKey: ['auditor-profile', user?.id],
@@ -39,207 +54,172 @@ export default function AuditorAvailableJobsPage() {
     enabled: !!user?.id,
   });
 
-  // 3. STEP 1 FIX: Filter out assignments that have reached the 5 application limit
+  // Warm the details page code while the person is looking at the list.
+  useEffect(() => { const t = setTimeout(preloadAssignmentDetail, 800); return () => clearTimeout(t); }, []);
+
+  const isApproved = profile?.profile_status === 'approved';
+
+  // Everyone sees the job list; client names and addresses stay hidden until the auditor is verified.
+  // Jobs that have reached the application limit are already left out by the database.
+  const allowedStates = useMemo(
+    () => (isApproved ? [profile?.base_state, ...(profile?.preferred_states || [])].filter(Boolean) as string[] : []),
+    [isApproved, profile]
+  );
   const { data: openAssignments = [], isLoading: isJobsLoading } = useQuery({
-    queryKey: ['available-jobs', user?.id, profile?.base_state],
+    queryKey: ['job-previews', user?.id, allowedStates.join(',')],
     queryFn: async () => {
-      let query = supabase.from('assignments')
-        .select('*')
-        .eq('status', 'open')
-        .or('applicant_count.lt.5,applicant_count.is.null') // Only fetch if under 5 applicants!
-        .order('audit_date', { ascending: true });
-        
-      if (profile) {
-        const allowedStates = [profile.base_state, ...(profile.preferred_states || [])].filter(Boolean);
-        if (allowedStates.length > 0) {
-          query = query.in('state', allowedStates);
-        }
-      }
-      const { data } = await query;
-      return data || [];
+      const { data, error } = await (supabase as unknown as SupabaseClient).rpc('list_job_previews', {
+        _states: allowedStates.length ? allowedStates : null,
+      });
+      if (error) throw error;
+      return (data || []) as any[];
     },
-    enabled: !!user?.id && profile?.profile_status === 'approved',
-    staleTime: 1000 * 60 * 5, 
+    enabled: !!user?.id && !isProfileLoading,
+    staleTime: 1000 * 60 * 2,
   });
 
   const isLoading = isProfileLoading || isBankLoading || isJobsLoading;
+  const openJob = (job: any) => navigate(`/assignment/${job.id}`, { state: { preview: job } });
 
-  const filteredOpenAssignments = useMemo(() => {
-    return openAssignments.filter(a => {
+  const baseFiltered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return openAssignments.filter((a: any) => {
       if (filterState !== 'all' && a.state !== filterState) return false;
       if (filterCity !== 'all' && a.city !== filterCity) return false;
       if (filterAuditType !== 'all' && a.audit_type !== filterAuditType) return false;
+      if (q) {
+        const hay = [a.city, a.state, a.industry, a.audit_type, a.qualification_required, assignmentCode(a)]
+          .filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [openAssignments, filterState, filterCity, filterAuditType]);
-  
+  }, [openAssignments, filterState, filterCity, filterAuditType, query]);
+
+  const counts = useMemo(() => {
+    const c = { short: 0, long: 0, field: 0 };
+    baseFiltered.forEach((a: any) => { c[bucketOf(a)]++; });
+    return c;
+  }, [baseFiltered]);
+
+  const visible = useMemo(() => {
+    const list = baseFiltered.filter((a: any) => bucketOf(a) === tab);
+    const pay = (a: any) => Number(a.budget_max ?? a.rate_amount ?? a.fees ?? 0);
+    if (sortBy === 'pay') return [...list].sort((x: any, y: any) => pay(y) - pay(x));
+    if (sortBy === 'new') return [...list].sort((x: any, y: any) => String(y.created_at).localeCompare(String(x.created_at)));
+    return [...list].sort((x: any, y: any) => String(x.audit_date).localeCompare(String(y.audit_date)));
+  }, [baseFiltered, tab, sortBy]);
+
   const uniqueStates = useMemo(() => [...new Set(openAssignments.map(a => a.state))].filter(Boolean).sort(), [openAssignments]);
   const uniqueCities = useMemo(() => [...new Set(openAssignments.map(a => a.city))].filter(Boolean).sort(), [openAssignments]);
   const uniqueAuditTypes = useMemo(() => [...new Set(openAssignments.map(a => a.audit_type))].filter(Boolean).sort(), [openAssignments]);
 
-  if (!isLoading && (profile?.profile_status !== 'approved' || !bankKyc || bankKyc?.status === 'rejected')) {
-    return (
-      <DashboardLayout title="Available Jobs" navItems={auditorNavItems} activeTab="available-jobs">
-        <div className="space-y-6 max-w-7xl mx-auto py-10 px-4">
-          <Card className="border-destructive/30 shadow-lg rounded-2xl overflow-hidden bg-destructive/5">
-            <CardContent className="py-20 text-center flex flex-col items-center gap-4">
-              <div className="h-20 w-20 rounded-full bg-destructive/10 flex items-center justify-center mb-2">
-                 <AlertTriangle className="h-10 w-10 text-destructive" />
-              </div>
-              <h2 className="text-2xl font-bold text-destructive">Verification Required</h2>
-              <p className="text-muted-foreground max-w-lg text-sm md:text-base">
-                Your profile or bank details are currently pending approval, rejected, or incomplete. 
-                You must be fully verified by our admin team before you can view or apply for available assignments.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-4 mt-6">
-                <Button variant="default" className="bg-destructive hover:bg-destructive/90" onClick={() => navigate('/profile-setup')}>
-                  Review Profile Status
-                </Button>
-                <Button variant="outline" className="border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => navigate('/bank-kyc')}>
-                  Review Bank Details
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </DashboardLayout>
-    );
-  }
+  const tabLabel = tab === 'short' ? 'Short-term' : tab === 'long' ? 'Long-term' : 'Field verification';
+  const activeFilters = [filterState, filterCity, filterAuditType].filter(v => v !== 'all').length;
 
   return (
-    <DashboardLayout title="Available Jobs" navItems={auditorNavItems} activeTab="available-jobs">
-      <div className="space-y-6 max-w-7xl mx-auto py-6">
-        
-        <Card className="bg-white border shadow-sm rounded-xl overflow-hidden">
-          <div className="p-4 sm:p-5">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">State</Label>
-                <Select value={filterState} onValueChange={setFilterState}>
-                  <SelectTrigger className="h-9"><SelectValue placeholder="All States" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All States</SelectItem>
-                    {uniqueStates.map(s => <SelectItem key={s as string} value={s as string}>{s as string}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">City</Label>
-                <Select value={filterCity} onValueChange={setFilterCity}>
-                  <SelectTrigger className="h-9"><SelectValue placeholder="All Cities" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Cities</SelectItem>
-                    {uniqueCities.map(c => <SelectItem key={c as string} value={c as string}>{c as string}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Audit Type</Label>
-                <Select value={filterAuditType} onValueChange={setFilterAuditType}>
-                  <SelectTrigger className="h-9"><SelectValue placeholder="All Types" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Types</SelectItem>
-                    {uniqueAuditTypes.map(t => <SelectItem key={t as string} value={t as string}>{t as string}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
+    <DashboardLayout title={`${tabLabel} jobs`} navItems={auditorNavItems} activeTab="available-jobs">
+      <div className="mx-auto w-full max-w-[1600px] min-w-0 space-y-4 py-1">
+
+        {/* Search + filter + sort in one bar */}
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              placeholder="Search city, audit type, industry or code"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="h-11 rounded-xl border-white/70 bg-white/55 pl-9 shadow-sm backdrop-blur-xl placeholder:text-slate-500"
+            />
           </div>
-        </Card>
+          <Button variant="outline" className="h-11 rounded-xl border-white/70 bg-white/55 px-3 shadow-sm backdrop-blur-xl hover:bg-white/80" onClick={() => setFilterOpen(true)}>
+            <SlidersHorizontal className="h-4 w-4 sm:mr-2" />
+            <span className="hidden sm:inline">Filters</span>
+            {activeFilters > 0 && <Badge className="ml-2 h-5 bg-indigo-600 px-1.5">{activeFilters}</Badge>}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="h-11 rounded-xl border-white/70 bg-white/55 px-3 shadow-sm backdrop-blur-xl hover:bg-white/80">
+                <ArrowDownWideNarrow className="h-4 w-4 sm:mr-2" />
+                <span className="hidden sm:inline">{sortBy === 'pay' ? 'Highest pay' : sortBy === 'new' ? 'Newest' : 'Soonest'}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setSortBy('date')}>Soonest start {sortBy === 'date' && '✓'}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setSortBy('pay')}>Highest pay {sortBy === 'pay' && '✓'}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setSortBy('new')}>Newest posted {sortBy === 'new' && '✓'}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        {/* Category tabs (underline style) */}
+        <div className="flex gap-2 overflow-x-auto rounded-2xl border border-white/70 bg-white/45 p-1.5 shadow-sm backdrop-blur-xl">
+          {([['short', 'Short term'], ['long', 'Long term'], ['field', 'Field verification']] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setTab(key)}
+              className={`flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all sm:text-base ${tab === key ? 'bg-white/80 text-indigo-700 shadow-md ring-1 ring-white' : 'text-slate-600 hover:bg-white/40'
+                }`}
+            >
+              {label}
+              <span className={`rounded-full px-2 py-0.5 text-xs ${tab === key ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>
+                {counts[key]}
+              </span>
+            </button>
+          ))}
+        </div>
 
         {isLoading ? (
-           <div className="flex justify-center py-12 text-muted-foreground animate-pulse">Loading available jobs...</div>
-        ) : filteredOpenAssignments.length === 0 ? (
+          <div className="flex justify-center py-12 text-muted-foreground animate-pulse">Loading available jobs...</div>
+        ) : visible.length === 0 ? (
           <Card className="border-dashed border-2 bg-muted/10">
             <CardContent className="py-16 text-center text-muted-foreground flex flex-col items-center gap-3">
-              <Briefcase className="h-12 w-12 opacity-20"/>
+              <Briefcase className="h-12 w-12 opacity-20" />
               <p className="text-lg font-medium text-foreground">No matching assignments found.</p>
-              <p className="text-sm max-w-sm">Assignments are automatically hidden once they reach their maximum application limit.</p>
-              {(filterState !== 'all' || filterCity !== 'all' || filterAuditType !== 'all') && (
-                <Button variant="outline" className="mt-4" onClick={() => { setFilterState('all'); setFilterCity('all'); setFilterAuditType('all'); }}>
-                  Clear All Filters
+              <p className="text-sm max-w-sm">Assignments are hidden once they reach their application limit. Check the other tabs or clear your filters.</p>
+              {(activeFilters > 0 || query) && (
+                <Button variant="outline" className="mt-4" onClick={() => { setFilterState('all'); setFilterCity('all'); setFilterAuditType('all'); setQuery(''); }}>
+                  Clear all filters
                 </Button>
               )}
             </CardContent>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
-            {filteredOpenAssignments.map(a => {
-              const totalPayout = (a.fees || 0) + (a.ope || 0) + (a.reimbursement_food || 0) + (a.reimbursement_courier || 0) + (a.reimbursement_conveyance || 0);
-              
-              return (
-                <Card key={a.id} className="group hover:shadow-xl transition-all duration-200 border-border/60 shadow-sm bg-white overflow-hidden flex flex-col h-full relative rounded-xl">
-                    <div className="absolute top-0 left-0 w-full h-1 bg-[#4338CA] opacity-90" />
-                    
-                    <div className="p-4 flex-1 flex flex-col">
-                        <div className="flex justify-between items-start mb-3">
-                            <Badge variant="secondary" className="bg-[#4338CA]/10 text-[#4338CA] hover:bg-[#4338CA]/20 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5">
-                              {a.audit_type}
-                            </Badge>
-                            <div className="text-right">
-                               <div className="text-sm font-extrabold text-green-600 flex items-center justify-end">
-                                 <IndianRupee className="h-3.5 w-3.5" />{totalPayout.toLocaleString('en-IN')}
-                               </div>
-                               <div className="text-[9px] text-muted-foreground uppercase tracking-wider mt-0.5">Up to / day</div>
-                            </div>
-                        </div>
-
-                        <div className="mb-4">
-                            <h3 className="text-base font-bold leading-tight text-foreground group-hover:text-[#4338CA] transition-colors line-clamp-1 mb-1.5" title={a.industry || 'Confidential Client'}>
-                              {a.industry || 'Confidential Client'}
-                              {(!a.industry) && <Shield className="h-3.5 w-3.5 inline ml-1.5 text-muted-foreground/50"/>}
-                            </h3>
-                            <div className="flex items-center text-xs text-muted-foreground font-medium">
-                              <MapPin className="h-3.5 w-3.5 mr-1 text-muted-foreground/70" />
-                              <span className="truncate">{a.city}, {a.state}</span>
-                            </div>
-                        </div>
-
-                        <div className="bg-muted/40 rounded-lg p-3 space-y-2.5 mt-auto border border-border/50">
-                            <div className="flex items-center justify-between text-xs">
-                              <div className="flex items-center text-muted-foreground">
-                                <Calendar className="h-3.5 w-3.5 mr-1.5" /> Start
-                              </div>
-                              <span className="font-semibold text-foreground">
-                                {a.audit_date ? format(new Date(a.audit_date), 'dd MMM yyyy') : 'N/A'}
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between text-xs">
-                              <div className="flex items-center text-muted-foreground">
-                                <Clock className="h-3.5 w-3.5 mr-1.5" /> Duration
-                              </div>
-                              <span className="font-medium text-foreground">
-                                {a.duration || 'Flexible'}
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between text-xs">
-                              <div className="flex items-center text-muted-foreground">
-                                <GraduationCap className="h-3.5 w-3.5 mr-1.5" /> Qual.
-                              </div>
-                              <span className="font-medium text-foreground truncate max-w-[110px] text-right" title={a.qualification_required || 'Any'}>
-                                {a.qualification_required || 'Any'}
-                              </span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="p-4 pt-0">
-                      <Button 
-                        variant="outline"
-                        size="sm"
-                        className="w-full font-semibold border-[#4338CA]/20 text-[#4338CA] bg-white hover:bg-[#4338CA] hover:text-white transition-all group-hover:border-[#4338CA]" 
-                        onClick={() => navigate(`/assignment/${a.id}`)}
-                      >
-                        View Details 
-                        <ArrowRight className="h-3.5 w-3.5 ml-1.5 opacity-70 group-hover:translate-x-1 transition-transform" />
-                      </Button>
-                    </div>
-                </Card>
-              );
-            })}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
+            {visible.map(a => (
+              <AssignmentCard key={a.id} a={a} onOpen={openJob} />
+            ))}
           </div>
         )}
       </div>
+
+      <Sheet open={filterOpen} onOpenChange={setFilterOpen}>
+        <SheetContent side="bottom" className="rounded-t-3xl border-white/60 bg-white/70 backdrop-blur-2xl">
+          <SheetHeader><SheetTitle>Filter assignments</SheetTitle></SheetHeader>
+          <div className="space-y-4 py-4">
+            {([
+              ['State', filterState, setFilterState, uniqueStates, 'All States'],
+              ['City', filterCity, setFilterCity, uniqueCities, 'All Cities'],
+              ['Audit Type', filterAuditType, setFilterAuditType, uniqueAuditTypes, 'All Types'],
+            ] as const).map(([label, value, setValue, options, allLabel]) => (
+              <div key={label} className="space-y-1.5">
+                <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</Label>
+                <Select value={value} onValueChange={setValue}>
+                  <SelectTrigger><SelectValue placeholder={allLabel} /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{allLabel}</SelectItem>
+                    {(options as string[]).map(o => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            ))}
+            <div className="flex gap-3 pt-2">
+              <Button variant="outline" className="flex-1" onClick={() => { setFilterState('all'); setFilterCity('all'); setFilterAuditType('all'); }}>Reset</Button>
+              <Button className="flex-1 bg-indigo-600 hover:bg-indigo-700" onClick={() => setFilterOpen(false)}>Show {visible.length}</Button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
     </DashboardLayout>
   );
 }

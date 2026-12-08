@@ -3,15 +3,58 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
-import { Upload, User, Briefcase, MapPin, CheckCircle2, FileText, Image as ImageIcon, Users, AlertCircle, Clock } from 'lucide-react';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
+
+const glass = 'rounded-2xl border border-white/50 bg-gradient-to-br from-white/50 via-white/25 to-white/10 shadow-[0_8px_32px_rgba(31,38,135,0.18),inset_0_1px_0_rgba(255,255,255,0.9),inset_0_-1px_0_rgba(255,255,255,0.2)] backdrop-blur-xl';
+const inputCls = 'h-11 w-full min-w-0 rounded-xl border-white/60 bg-white/30 text-base shadow-inner backdrop-blur-md placeholder:text-slate-500/70 focus-visible:bg-white/50 md:text-sm';
+
+function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <section className={`${glass} min-w-0 p-4 sm:p-6`}>
+      <h3 className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold text-slate-900 sm:text-lg">
+        {title}
+        {note && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700">{note}</span>}
+      </h3>
+      <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
+    </section>
+  );
+}
+
+function Field({ label, hint, approval, wide, children }: { label: string; hint?: string; approval?: boolean; wide?: boolean; children: React.ReactNode }) {
+  return (
+    <div className={`min-w-0 space-y-1.5 ${wide ? 'sm:col-span-2' : ''}`}>
+      <Label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-slate-700">
+        {label}
+        {hint && <span className="text-xs font-normal text-muted-foreground">({hint})</span>}
+        {approval && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">Needs approval</span>}
+      </Label>
+      {children}
+    </div>
+  );
+}
+
+function UploadBox({ label, approval, uploading, done, accept, idleText, onFile, disabled }: {
+  label: string; approval?: boolean; uploading: boolean; done: boolean; accept: string; idleText: string;
+  onFile: (e: React.ChangeEvent<HTMLInputElement>) => void; disabled: boolean;
+}) {
+  return (
+    <Field label={label} approval={approval}>
+      <label className={`flex h-28 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-indigo-300/60 bg-white/25 backdrop-blur-md text-center transition-colors hover:bg-white/80 sm:h-32 ${disabled ? 'pointer-events-none opacity-60' : ''}`}>
+        {uploading ? <span className="animate-pulse text-sm text-muted-foreground">Uploading...</span>
+          : done ? <span className="text-sm font-medium text-green-700">Uploaded · tap to replace</span>
+            : <span className="text-sm font-medium">{idleText}</span>}
+        <input type="file" accept={accept} className="sr-only" onChange={onFile} disabled={disabled} />
+      </label>
+    </Field>
+  );
+}
+
 
 export default function ProfileEdit() {
   const { user } = useAuth();
@@ -19,13 +62,13 @@ export default function ProfileEdit() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
-  
+
   const [profileStatus, setProfileStatus] = useState<string>('unverified');
   const [originalSensitiveData, setOriginalSensitiveData] = useState<any>({});
-  
+
   const [formData, setFormData] = useState({
     full_name: '', phone: '', qualifications: '', pan_card: '', gst_number: '',
-    experience_years: 0, preferred_states: '', preferred_cities: '', 
+    experience_years: 0, preferred_states: '', preferred_cities: '',
     base_city: '', base_state: '', willing_to_travel_radius: 0,
     has_manpower: false, manpower_count: 0, competencies: '', core_competency: '',
     address: '', resume_url: '', profile_photo_url: ''
@@ -40,9 +83,9 @@ export default function ProfileEdit() {
     try {
       const { data: profile } = await supabase.from('profiles').select('*').eq('id', user?.id).single();
       const { data: audProfile } = await supabase.from('auditor_profiles').select('*').eq('user_id', user?.id).maybeSingle();
-      
+
       setProfileStatus(audProfile?.profile_status || 'unverified');
-      
+
       // Store a snapshot of ONLY the live fields that require approval for comparison
       setOriginalSensitiveData({
         qualifications: audProfile?.qualifications?.join(', ') || '',
@@ -56,7 +99,7 @@ export default function ProfileEdit() {
 
       const isPending = audProfile?.profile_status === 'pending';
       const draft = audProfile?.pending_profile_data || {};
-      
+
       // FIXED: Properly handle booleans and numbers to prevent type mismatch crashes
       const getValue = (key: string, isArray = false) => {
         if (isPending && draft[key] !== undefined && draft[key] !== null) {
@@ -108,13 +151,13 @@ export default function ProfileEdit() {
     const file = e.target.files?.[0];
     if (!file || !user) return;
     setUploadingField(fieldName);
-    
+
     try {
       const fileExt = file.name.split('.').pop();
       const filePath = `${user.id}/profile/${fieldName}-${Date.now()}.${fileExt}`;
       const { error: uploadError } = await supabase.storage.from('kyc-documents').upload(filePath, file);
       if (uploadError) throw uploadError;
-      
+
       setFormData(prev => ({ ...prev, [fieldName]: filePath }));
       toast.success('File uploaded successfully!');
     } catch (error: any) {
@@ -128,11 +171,11 @@ export default function ProfileEdit() {
   const handleSave = async () => {
     if (!user) return;
     setSaving(true);
-    
+
     try {
       let requiresReapproval = false;
       const currentManpowerCount = formData.has_manpower ? Number(formData.manpower_count) : 0;
-      
+
       // Check if sensitive fields changed
       if (
         formData.qualifications !== originalSensitiveData.qualifications ||
@@ -178,18 +221,18 @@ export default function ProfileEdit() {
       };
 
       const updatePayload: any = { ...instantPayload };
-      
+
       if (requiresReapproval) {
         // Send sensitive data to the new JSON column and trigger admin view
         updatePayload.profile_status = 'pending';
-        updatePayload.pending_profile_data = draftPayload; 
+        updatePayload.pending_profile_data = draftPayload;
       } else {
         // No approval needed, merge into live columns
         Object.assign(updatePayload, draftPayload);
       }
 
       const { data: existing } = await supabase.from('auditor_profiles').select('id').eq('user_id', user.id).maybeSingle();
-      
+
       if (existing) {
         const { error } = await supabase.from('auditor_profiles').update(updatePayload).eq('user_id', user.id);
         if (error) throw error;
@@ -204,7 +247,7 @@ export default function ProfileEdit() {
       } else {
         toast.success('Profile updated instantly!');
       }
-      
+
       navigate('/dashboard');
     } catch (error: any) {
       toast.error(error.message || 'Failed to save profile');
@@ -215,117 +258,78 @@ export default function ProfileEdit() {
 
   if (loading) return <DashboardLayout title="Edit Profile" navItems={auditorNavItems} activeTab="my-profile"><div className="flex items-center justify-center py-20 text-muted-foreground animate-pulse">Loading profile...</div></DashboardLayout>;
 
+  const num = (name: string, value: number) => (
+    <Input type="number" inputMode="numeric" min={0} name={name} value={value} onChange={handleChange} className={inputCls} />
+  );
+
   return (
     <DashboardLayout title="Edit Profile" navItems={auditorNavItems} activeTab="my-profile">
-      <div className="max-w-5xl mx-auto py-6 space-y-6">
+      <div className="relative isolate mx-auto w-full max-w-4xl min-w-0 space-y-4 py-1 pb-24 sm:pb-6">
+        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+          <div className="absolute -left-16 top-10 h-72 w-72 rounded-full bg-indigo-400/50 blur-3xl" />
+          <div className="absolute right-0 top-1/3 h-80 w-80 rounded-full bg-sky-300/50 blur-3xl" />
+          <div className="absolute bottom-10 left-1/4 h-72 w-72 rounded-full bg-violet-400/40 blur-3xl" />
+        </div>
+
 
         {profileStatus === 'pending' ? (
-           <Alert className="bg-blue-50 border-blue-200 text-blue-800 border-l-4 border-l-blue-500">
-             <Clock className="h-4 w-4 text-blue-600" />
-             <AlertTitle>Profile Updates Pending Review</AlertTitle>
-             <AlertDescription>You have pending profile changes awaiting admin approval. The form below shows your drafted changes.</AlertDescription>
+          <Alert className="rounded-2xl border-white/50 border-l-4 border-l-blue-500 bg-blue-100/30 text-blue-900 backdrop-blur-2xl">
+            <AlertTitle>Profile updates pending review</AlertTitle>
+            <AlertDescription>Your changes are awaiting admin approval. The form shows your drafted changes.</AlertDescription>
           </Alert>
         ) : (
-          <Alert className="bg-amber-50 border-amber-200 text-amber-800 border-l-4 border-l-amber-500">
-             <AlertCircle className="h-4 w-4 text-amber-600" />
-             <AlertTitle>Approval Requirements</AlertTitle>
-             <AlertDescription>Changes to <strong>Qualifications, Resume, Manpower, Competencies, and Address</strong> require Admin Re-approval. Other fields update instantly.</AlertDescription>
+          <Alert className="rounded-2xl border-white/50 border-l-4 border-l-amber-500 bg-amber-100/30 text-amber-900 backdrop-blur-2xl">
+            <AlertTitle>Approval requirements</AlertTitle>
+            <AlertDescription>Changes to <strong>qualifications, resume, manpower, competencies and address</strong> need admin re-approval. Everything else updates instantly.</AlertDescription>
           </Alert>
         )}
 
-        <Card className="border-none shadow-md">
-          <CardHeader className="bg-muted/10 border-b pb-6">
-            <div className="flex items-center gap-3">
-              <div className="p-3 bg-[#4338CA]/10 rounded-xl"><User className="h-6 w-6 text-[#4338CA]" /></div>
-              <div>
-                <CardTitle className="text-2xl">Professional Profile</CardTitle>
-                <CardDescription>Update your personal, professional, and location details.</CardDescription>
-              </div>
-            </div>
-          </CardHeader>
+        <Section title="Personal information">
+          <Field label="Full name"><Input name="full_name" value={formData.full_name} onChange={handleChange} autoComplete="name" className={inputCls} /></Field>
+          <Field label="Phone number"><Input name="phone" type="tel" inputMode="tel" value={formData.phone} onChange={handleChange} autoComplete="tel" className={inputCls} /></Field>
+          <Field label="Full address" approval wide><Textarea name="address" value={formData.address} onChange={handleChange} className="min-h-[88px] w-full rounded-xl border-white/70 bg-white/70 text-base md:text-sm" /></Field>
+        </Section>
 
-          <CardContent className="space-y-8 pt-8">
-            
-            {/* PERSONAL DETAILS */}
-            <div>
-              <h3 className="text-lg font-semibold flex items-center gap-2 mb-4"><User className="h-5 w-5 text-[#4338CA]"/> Personal Information</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2"><Label>Full Name</Label><Input name="full_name" value={formData.full_name} onChange={handleChange} /></div>
-                <div className="space-y-2"><Label>Phone Number</Label><Input name="phone" value={formData.phone} onChange={handleChange} /></div>
-                <div className="space-y-2 md:col-span-2"><Label>Full Address <span className="text-xs text-amber-600">(Requires Approval)</span></Label><Textarea name="address" value={formData.address} onChange={handleChange} /></div>
-              </div>
-            </div>
+        <Section title="Professional background">
+          <Field label="Core competency" approval><Input name="core_competency" value={formData.core_competency} onChange={handleChange} placeholder="e.g. Statutory Audit, Stock Audit" className={inputCls} /></Field>
+          <Field label="Years of experience">{num('experience_years', formData.experience_years)}</Field>
+          <Field label="PAN number"><Input name="pan_card" value={formData.pan_card} onChange={handleChange} maxLength={10} className={`${inputCls} uppercase`} /></Field>
+          <Field label="GST number" hint="optional"><Input name="gst_number" value={formData.gst_number} onChange={handleChange} maxLength={15} className={`${inputCls} uppercase`} /></Field>
+          <Field label="Qualifications" hint="comma separated" approval wide><Input name="qualifications" value={formData.qualifications} onChange={handleChange} placeholder="e.g. CA, B.Com, MBA" className={inputCls} /></Field>
+          <Field label="Other competencies" hint="comma separated" approval wide><Input name="competencies" value={formData.competencies} onChange={handleChange} placeholder="e.g. Tax Audit, Forensic Audit" className={inputCls} /></Field>
+        </Section>
 
-            {/* PROFESSIONAL DETAILS */}
-            <div className="border-t pt-6">
-              <h3 className="text-lg font-semibold flex items-center gap-2 mb-4"><Briefcase className="h-5 w-5 text-[#4338CA]"/> Professional Background</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2"><Label>Core Competency <span className="text-xs text-amber-600">(Requires Approval)</span></Label><Input name="core_competency" value={formData.core_competency} onChange={handleChange} placeholder="e.g. Statutory Audit, Stock Audit" /></div>
-                <div className="space-y-2"><Label>Years of Experience</Label><Input type="number" name="experience_years" value={formData.experience_years} onChange={handleChange} /></div>
-                <div className="space-y-2"><Label>PAN Number</Label><Input name="pan_card" value={formData.pan_card} onChange={handleChange} className="uppercase" /></div>
-                <div className="space-y-2"><Label>GST Number <span className="text-xs text-muted-foreground">(Optional)</span></Label><Input name="gst_number" value={formData.gst_number} onChange={handleChange} className="uppercase" /></div>
-                <div className="space-y-2 md:col-span-2"><Label>Qualifications <span className="text-xs text-amber-600">(Comma separated - Requires Approval)</span></Label><Input name="qualifications" value={formData.qualifications} onChange={handleChange} placeholder="e.g. CA, B.Com, MBA" /></div>
-                <div className="space-y-2 md:col-span-2"><Label>Other Competencies <span className="text-xs text-amber-600">(Comma separated - Requires Approval)</span></Label><Input name="competencies" value={formData.competencies} onChange={handleChange} placeholder="e.g. Tax Audit, Forensic Audit" /></div>
-              </div>
-            </div>
+        <Section title="Location & travel">
+          <Field label="Base state"><Input name="base_state" value={formData.base_state} onChange={handleChange} className={inputCls} /></Field>
+          <Field label="Base city"><Input name="base_city" value={formData.base_city} onChange={handleChange} className={inputCls} /></Field>
+          <Field label="Travel radius (km)">{num('willing_to_travel_radius', formData.willing_to_travel_radius)}</Field>
+          <Field label="Preferred states" hint="comma separated"><Input name="preferred_states" value={formData.preferred_states} onChange={handleChange} placeholder="e.g. Delhi, Haryana" className={inputCls} /></Field>
+          <Field label="Preferred cities" hint="comma separated" wide><Input name="preferred_cities" value={formData.preferred_cities} onChange={handleChange} placeholder="e.g. New Delhi, Gurgaon" className={inputCls} /></Field>
+        </Section>
 
-            {/* LOCATION & TRAVEL */}
-            <div className="border-t pt-6">
-              <h3 className="text-lg font-semibold flex items-center gap-2 mb-4"><MapPin className="h-5 w-5 text-[#4338CA]"/> Location & Travel</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2"><Label>Base State</Label><Input name="base_state" value={formData.base_state} onChange={handleChange} /></div>
-                <div className="space-y-2"><Label>Base City</Label><Input name="base_city" value={formData.base_city} onChange={handleChange} /></div>
-                <div className="space-y-2"><Label>Travel Radius (in KM)</Label><Input type="number" name="willing_to_travel_radius" value={formData.willing_to_travel_radius} onChange={handleChange} /></div>
-                <div className="space-y-2"><Label>Preferred States <span className="text-xs text-muted-foreground">(Comma separated)</span></Label><Input name="preferred_states" value={formData.preferred_states} onChange={handleChange} placeholder="e.g. Delhi, Haryana" /></div>
-                <div className="space-y-2 md:col-span-2"><Label>Preferred Cities <span className="text-xs text-muted-foreground">(Comma separated)</span></Label><Input name="preferred_cities" value={formData.preferred_cities} onChange={handleChange} placeholder="e.g. New Delhi, Gurgaon" /></div>
-              </div>
-            </div>
+        <Section title="Team & manpower" note="Needs approval">
+          <div className="flex min-w-0 items-start gap-3 sm:col-span-2">
+            <Checkbox id="has_manpower" className="mt-0.5 h-5 w-5 shrink-0" checked={formData.has_manpower} onCheckedChange={(c) => setFormData(prev => ({ ...prev, has_manpower: !!c }))} />
+            <Label htmlFor="has_manpower" className="min-w-0 cursor-pointer leading-snug">I have a team / additional manpower available for large audits</Label>
+          </div>
+          {formData.has_manpower && <Field label="Team size (people)">{num('manpower_count', formData.manpower_count)}</Field>}
+        </Section>
 
-            {/* TEAM AVAILABILITY */}
-            <div className="border-t pt-6">
-              <h3 className="text-lg font-semibold flex items-center gap-2 mb-4"><Users className="h-5 w-5 text-[#4338CA]"/> Team & Manpower <span className="text-xs font-normal text-amber-600">(Requires Approval)</span></h3>
-              <div className="flex items-center space-x-2 mb-4">
-                <Checkbox id="has_manpower" name="has_manpower" checked={formData.has_manpower} onCheckedChange={(c) => setFormData(prev => ({...prev, has_manpower: !!c}))} />
-                <Label htmlFor="has_manpower">I have a team / additional manpower available for large audits</Label>
-              </div>
-              {formData.has_manpower && (
-                <div className="space-y-2 max-w-sm"><Label>Team Size (Number of people)</Label><Input type="number" name="manpower_count" value={formData.manpower_count} onChange={handleChange} /></div>
-              )}
-            </div>
+        <Section title="Profile documents">
+          <UploadBox label="Profile photo" accept="image/*" idleText="Upload image"
+            uploading={uploadingField === 'profile_photo_url'} done={!!formData.profile_photo_url}
+            onFile={(e) => handleFileUpload(e, 'profile_photo_url')} disabled={uploadingField !== null} />
+          <UploadBox label="Professional resume" approval accept=".pdf,.doc,.docx" idleText="Upload PDF / Doc"
+            uploading={uploadingField === 'resume_url'} done={!!formData.resume_url}
+            onFile={(e) => handleFileUpload(e, 'resume_url')} disabled={uploadingField !== null} />
+        </Section>
 
-            {/* DOCUMENTS */}
-            <div className="border-t pt-6">
-              <h3 className="text-lg font-semibold flex items-center gap-2 mb-4"><FileText className="h-5 w-5 text-[#4338CA]"/> Profile Documents</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                
-                {/* Profile Photo */}
-                <div className="space-y-3">
-                  <Label className="flex items-center gap-2 font-medium"><ImageIcon className="h-4 w-4" /> Profile Photo</Label>
-                  <label className="cursor-pointer border-2 border-dashed rounded-xl h-32 flex flex-col items-center justify-center bg-white hover:bg-muted/5 transition-colors">
-                    {uploadingField === 'profile_photo_url' ? <span className="text-sm text-muted-foreground animate-pulse">Uploading...</span> : formData.profile_photo_url ? <><CheckCircle2 className="h-8 w-8 text-green-500 mb-2" /><span className="text-sm font-medium text-green-700">Uploaded</span></> : <><Upload className="h-6 w-6 text-muted-foreground mb-2" /><span className="text-sm font-medium">Upload Image</span></>}
-                  </label>
-                  <input type="file" accept="image/*" className="hidden" onChange={(e) => handleFileUpload(e, 'profile_photo_url')} disabled={uploadingField !== null} />
-                </div>
-
-                {/* Resume */}
-                <div className="space-y-3">
-                  <Label className="flex items-center gap-2 font-medium"><FileText className="h-4 w-4" /> Professional Resume <span className="text-xs text-amber-600">(Requires Approval)</span></Label>
-                  <label className="cursor-pointer border-2 border-dashed rounded-xl h-32 flex flex-col items-center justify-center bg-white hover:bg-muted/5 transition-colors">
-                    {uploadingField === 'resume_url' ? <span className="text-sm text-muted-foreground animate-pulse">Uploading...</span> : formData.resume_url ? <><CheckCircle2 className="h-8 w-8 text-green-500 mb-2" /><span className="text-sm font-medium text-green-700">Uploaded</span></> : <><Upload className="h-6 w-6 text-muted-foreground mb-2" /><span className="text-sm font-medium">Upload PDF/Doc</span></>}
-                  </label>
-                  <input type="file" accept=".pdf,.doc,.docx" className="hidden" onChange={(e) => handleFileUpload(e, 'resume_url')} disabled={uploadingField !== null} />
-                </div>
-
-              </div>
-            </div>
-
-          </CardContent>
-          <CardFooter className="bg-muted/5 border-t px-6 py-4 flex justify-end">
-            <Button size="lg" className="bg-[#4338CA] hover:bg-[#4338CA]/90 font-semibold px-8" onClick={handleSave} disabled={saving || uploadingField !== null}>
-              {saving ? 'Saving Profile...' : profileStatus === 'pending' ? 'Update Draft Changes' : 'Save Profile'}
-            </Button>
-          </CardFooter>
-        </Card>
+        {/* Sticky on phones so Save is always reachable */}
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/60 bg-white/70 p-3 backdrop-blur-xl sm:static sm:z-auto sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+          <Button size="lg" className="h-12 w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 font-semibold shadow-lg hover:from-indigo-700 hover:to-violet-700 sm:ml-auto sm:flex sm:w-auto sm:px-10" onClick={handleSave} disabled={saving || uploadingField !== null}>
+            {saving ? 'Saving...' : profileStatus === 'pending' ? 'Update draft changes' : 'Save profile'}
+          </Button>
+        </div>
       </div>
     </DashboardLayout>
   );

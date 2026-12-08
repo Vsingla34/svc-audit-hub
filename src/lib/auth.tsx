@@ -13,7 +13,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType>({
-  user: null, session: null, loading: true, userRole: null, isProfileComplete: false, signOut: async () => {},
+  user: null, session: null, loading: true, userRole: null, isProfileComplete: false, signOut: async () => { },
 });
 
 export const useAuth = () => useContext(AuthContext);
@@ -28,7 +28,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const isFetchingContext = useRef(false);
   const isInitialized = useRef(false);
-  
+
   // FIX: A reference outside of the closure to track the active session.
   // This prevents the mobile file picker from tricking the app into unmounting!
   const activeSessionRef = useRef<Session | null>(null);
@@ -36,13 +36,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const fetchUserContext = async (userId: string, userEmail?: string) => {
     if (isFetchingContext.current) return;
     isFetchingContext.current = true;
-
-    if (userEmail === 'info.stockcheck360@gmail.com') {
-      setUserRole('admin');
-      setIsProfileComplete(true);
-      isFetchingContext.current = false;
-      return;
-    }
 
     try {
       const fetchPromise = Promise.all([
@@ -56,14 +49,25 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         new Promise<any>((_, reject) => setTimeout(() => reject(new Error("Context timeout")), 5000))
       ]);
 
-      let finalRole = 'auditor';
+      // Role resolution must mirror public.is_admin() in the database, or the
+      // UI will show admin screens whose queries then fail under RLS (or the
+      // reverse). The DB treats user_roles as the source of truth and only
+      // falls back to profiles.role when the account has no user_roles row.
+      //
+      // Removed: the hardcoded `userEmail === '...@gmail.com'` admin bypass.
+      // It granted admin purely on an email string, independent of the
+      // database, so a compromise of that single mailbox was a full takeover,
+      // and the account's real privileges were invisible to any DB-side audit.
+      // Grant that account admin properly instead (see ADMIN_BACKFILL.sql).
       const pRole = profileRoleRes?.data?.role?.toLowerCase().trim();
       const uRole = userRoleRes?.data?.role?.toLowerCase().trim();
 
-      if (uRole === 'admin' || uRole === 'super_admin') finalRole = uRole;
-      else if (pRole === 'admin' || pRole === 'super_admin') finalRole = pRole;
-      else if (pRole) finalRole = pRole;
-      else if (uRole) finalRole = uRole;
+      let finalRole = 'auditor';
+      if (uRole) {
+        finalRole = uRole;
+      } else if (pRole) {
+        finalRole = pRole;
+      }
 
       setUserRole(finalRole);
       setIsProfileComplete(!!auditorProfileRes?.data);
@@ -87,8 +91,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         ]);
 
         if (!mounted) return;
-        if (sessionResult?.error) return; 
-        
+        if (sessionResult?.error) return;
+
         if (!sessionResult?.data?.session) {
           setUser(null); setSession(null); setUserRole(null); setIsProfileComplete(false);
           activeSessionRef.current = null;
@@ -98,7 +102,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           setUser(sessionResult.data.session.user);
           activeSessionRef.current = sessionResult.data.session;
         }
-      } catch (e) {}
+      } catch (e) { }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -131,9 +135,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       if (event === 'SIGNED_IN') {
         const isBackgroundReconnect = !!activeSessionRef.current;
-        
+
         if (!isBackgroundReconnect) setLoading(true);
-        
+
         setSession(currentSession);
         setUser(currentSession?.user ?? null);
         activeSessionRef.current = currentSession;
@@ -141,7 +145,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         if (currentSession?.user) {
           await fetchUserContext(currentSession.user.id, currentSession.user.email);
         }
-        
+
         if (mounted && !isBackgroundReconnect) setLoading(false);
 
       } else if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
@@ -178,7 +182,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           .from('profiles')
           .update({ fcm_token: null })
           .eq('id', user.id);
-          
+
         if (tokenError) {
           console.error("Failed to clear FCM token on logout:", tokenError);
         } else {
@@ -188,7 +192,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       setUser(null); setSession(null); setUserRole(null); setIsProfileComplete(false);
       activeSessionRef.current = null;
-      
+
       await Promise.race([
         supabase.auth.signOut({ scope: 'local' }),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error("signOut timed out")), 3000)),

@@ -7,7 +7,7 @@ export default function AuditorAnalyticsPage() {
 
   return (
     <DashboardLayout title="Analytics & Performance" navItems={auditorNavItems} activeTab="analytics">
-      <div className="max-w-7xl mx-auto py-6">
+      <div className="py-1">
         <AuditorAnalytics userId={user?.id || ''} />
       </div>
     </DashboardLayout>

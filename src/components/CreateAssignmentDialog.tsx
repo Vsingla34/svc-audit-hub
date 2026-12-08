@@ -12,12 +12,12 @@ import { toast } from 'sonner';
 import { Plus, IndianRupee, MapPin, Briefcase, Laptop, Smartphone, Bike, CalendarDays, FileText } from 'lucide-react';
 
 const INDIAN_STATES = [
-  "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", 
-  "Chandigarh", "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", 
-  "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", 
-  "Karnataka", "Kerala", "Ladakh", "Lakshadweep", "Madhya Pradesh", "Maharashtra", 
-  "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Puducherry", "Punjab", 
-  "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", 
+  "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
+  "Chandigarh", "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi",
+  "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand",
+  "Karnataka", "Kerala", "Ladakh", "Lakshadweep", "Madhya Pradesh", "Maharashtra",
+  "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Puducherry", "Punjab",
+  "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh",
   "Uttarakhand", "West Bengal"
 ];
 
@@ -44,7 +44,7 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
     address: '',
     state: '',
     city: '',
-    pincode: '', 
+    pincode: '',
     audit_date: '',
     deadline_date: '',
     additional_info: '',
@@ -52,6 +52,9 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
     requires_laptop: false,
     requires_bike: false,
     fees: '',
+    rate_type: 'fixed',
+    resources_required: '1',
+    end_date: '',
     ope: '',
     reimbursement_food: '',
     reimbursement_courier: '',
@@ -101,8 +104,15 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
         duration: formData.duration || null,
         qualification_required: formData.qualification_required || null,
         additional_info: formData.additional_info || null,
-        
+
         fees: Number(formData.fees) || 0,
+        // fixed = one flat fee; per_day / per_month = the amount below is the rate and
+        // the payable fee is derived from admin-approved attendance.
+        rate_type: formData.rate_type,
+        rate_amount: formData.rate_type === 'fixed' ? null : Number(formData.fees) || 0,
+        resources_required: Math.max(1, Math.floor(Number(formData.resources_required) || 1)),
+        start_date: formData.audit_date,
+        end_date: formData.end_date || formData.audit_date,
         ope: Number(formData.ope) || 0,
         reimbursement: formData.reimbursement || null,
         reimbursement_food: Number(formData.reimbursement_food) || 0,
@@ -111,11 +121,11 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
 
         requires_smartphone: formData.requires_smartphone,
         requires_laptop: formData.requires_laptop,
-        laptop_required: formData.requires_laptop, 
+        laptop_required: formData.requires_laptop,
         requires_bike: formData.requires_bike,
 
         status: 'open',
-        created_by: user.id 
+        created_by: user.id
       };
 
       // 1. Insert assignment AND ask Supabase to return the newly created record (.select().single())
@@ -145,38 +155,38 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
         const { error: notifError } = await supabase
           .from('notifications')
           .insert(notificationsToInsert);
-          
+
         if (notifError) {
           console.error("Warning: Assignment created, but failed to insert in-app notifications:", notifError);
         }
       }
-      
+
       // 3. TARGETED PUSH NOTIFICATIONS (Triggers the Edge Function to ping phones)
       // We don't await this so it processes silently in the background and doesn't freeze the Admin UI
       supabase.functions.invoke('send-assignment-notification', {
         body: {
           city: formData.city,
           state: formData.state,
-          clientName: formData.client_name, 
+          clientName: formData.client_name,
           auditType: formData.audit_type
         }
       }).then(({ data, error }) => {
-         if (error) console.error("Push Notification Edge Function failed:", error);
-         else console.log("Push Broadcast successful:", data);
+        if (error) console.error("Push Notification Edge Function failed:", error);
+        else console.log("Push Broadcast successful:", data);
       });
 
       toast.success("Assignment created & notifications sent!");
       setOpen(false);
-      onAssignmentCreated(); 
-      
+      onAssignmentCreated();
+
       // Reset form
       setFormData({
         client_name: '', branch_name: '', audit_type: '', industry: '', duration: '', qualification_required: '',
         address: '', state: '', city: '', pincode: '', audit_date: '', deadline_date: '', additional_info: '',
         requires_smartphone: false, requires_laptop: false, requires_bike: false,
-        fees: '', ope: '', reimbursement_food: '', reimbursement_courier: '', reimbursement_conveyance: '', reimbursement: ''
+        fees: '', rate_type: 'fixed', resources_required: '1', end_date: '', ope: '', reimbursement_food: '', reimbursement_courier: '', reimbursement_conveyance: '', reimbursement: ''
       });
-      
+
     } catch (error: any) {
       toast.error(error.message || "Failed to create assignment");
       console.error("Assignment Creation Error:", error);
@@ -192,14 +202,14 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
           <Plus className="mr-2 h-4 w-4" /> Create Assignment
         </Button>
       </DialogTrigger>
-      
+
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-2xl">Create New Assignment</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-8 mt-4">
-          
+
           {/* SECTION 1: BASIC DETAILS */}
           <div className="space-y-4">
             <h3 className="text-sm font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2 border-b pb-2">
@@ -286,21 +296,30 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
                   <Label>Report Deadline *</Label>
                   <Input required type="date" name="deadline_date" value={formData.deadline_date} onChange={handleChange} />
                 </div>
-                
+                <div className="space-y-2">
+                  <Label>Last Day On-Site</Label>
+                  <Input type="date" name="end_date" min={formData.audit_date || undefined} value={formData.end_date} onChange={handleChange} />
+                  <p className="text-xs text-muted-foreground">Leave empty for a single-day audit. Drives attendance days and the weekly/monthly payout cycle.</p>
+                </div>
+                <div className="space-y-2">
+                  <Label>Auditors Required</Label>
+                  <Input type="number" min={1} name="resources_required" value={formData.resources_required} onChange={handleChange} />
+                </div>
+
                 <div className="col-span-2 space-y-3 pt-2">
                   <Label>Required Assets</Label>
                   <div className="flex flex-wrap gap-4 bg-muted/20 p-3 rounded-lg border">
                     <div className="flex items-center space-x-2">
                       <Checkbox id="req_smartphone" checked={formData.requires_smartphone} onCheckedChange={(c) => handleCheckboxChange('requires_smartphone', !!c)} />
-                      <Label htmlFor="req_smartphone" className="flex items-center gap-1 cursor-pointer"><Smartphone className="h-4 w-4 text-muted-foreground"/> Phone</Label>
+                      <Label htmlFor="req_smartphone" className="flex items-center gap-1 cursor-pointer"><Smartphone className="h-4 w-4 text-muted-foreground" /> Phone</Label>
                     </div>
                     <div className="flex items-center space-x-2">
                       <Checkbox id="req_laptop" checked={formData.requires_laptop} onCheckedChange={(c) => handleCheckboxChange('requires_laptop', !!c)} />
-                      <Label htmlFor="req_laptop" className="flex items-center gap-1 cursor-pointer"><Laptop className="h-4 w-4 text-muted-foreground"/> Laptop</Label>
+                      <Label htmlFor="req_laptop" className="flex items-center gap-1 cursor-pointer"><Laptop className="h-4 w-4 text-muted-foreground" /> Laptop</Label>
                     </div>
                     <div className="flex items-center space-x-2">
                       <Checkbox id="req_bike" checked={formData.requires_bike} onCheckedChange={(c) => handleCheckboxChange('requires_bike', !!c)} />
-                      <Label htmlFor="req_bike" className="flex items-center gap-1 cursor-pointer"><Bike className="h-4 w-4 text-muted-foreground"/> Two-Wheeler</Label>
+                      <Label htmlFor="req_bike" className="flex items-center gap-1 cursor-pointer"><Bike className="h-4 w-4 text-muted-foreground" /> Two-Wheeler</Label>
                     </div>
                   </div>
                 </div>
@@ -313,11 +332,24 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
             <h3 className="text-sm font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2 border-b pb-2">
               <IndianRupee className="h-4 w-4" /> Payout & Reimbursements
             </h3>
-            
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
               <div className="space-y-2">
-                <Label>Base Fees (₹) *</Label>
+                <Label>
+                  {formData.rate_type === 'per_day' ? 'Day Rate (₹) *' : formData.rate_type === 'per_month' ? 'Monthly Rate (₹) *' : 'Base Fees (₹) *'}
+                </Label>
                 <Input required type="number" name="fees" value={formData.fees} onChange={handleChange} placeholder="0" />
+              </div>
+              <div className="space-y-2">
+                <Label>Fee Type</Label>
+                <Select value={formData.rate_type} onValueChange={(v) => setFormData({ ...formData, rate_type: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="fixed">Fixed (one flat fee)</SelectItem>
+                    <SelectItem value="per_day">Per day (× approved mandays)</SelectItem>
+                    <SelectItem value="per_month">Per month (pro-rated)</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label className="text-muted-foreground">OPE Limit (₹)</Label>
@@ -350,11 +382,11 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
             <h3 className="text-sm font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2 border-b pb-2">
               <FileText className="h-4 w-4" /> Additional Information
             </h3>
-            <Textarea 
-              name="additional_info" 
-              value={formData.additional_info} 
-              onChange={handleChange} 
-              placeholder="Any other instructions, scope of work summary, or special requirements for the auditor..." 
+            <Textarea
+              name="additional_info"
+              value={formData.additional_info}
+              onChange={handleChange}
+              placeholder="Any other instructions, scope of work summary, or special requirements for the auditor..."
               className="min-h-[80px]"
             />
           </div>

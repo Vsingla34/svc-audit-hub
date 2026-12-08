@@ -4,12 +4,11 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth';
 import { z } from 'zod';
-import { Phone, Mail, User, Lock, KeyRound, Loader2 } from 'lucide-react';
+import { Loader2, MessageCircle, ArrowLeft } from 'lucide-react';
 
 // --- Validation Schemas ---
 const emailSchema = z.string().trim().email('Please enter a valid email address').max(255);
@@ -21,28 +20,60 @@ const otpSchema = z.string().trim().length(6, 'OTP must be 6 digits');
 const signInSchema = z.object({ email: emailSchema, password: z.string().min(1) });
 const signUpSchema = z.object({ email: emailSchema, password: passwordSchema, fullName: fullNameSchema, phone: phoneSchema });
 
+// Optional: set VITE_SUPPORT_WHATSAPP to the support number with country code and no "+" (e.g. 919876543210).
+// When it is empty the support box is hidden.
+const SUPPORT_WHATSAPP = (import.meta.env.VITE_SUPPORT_WHATSAPP as string | undefined)?.replace(/\D/g, '') || '';
+
+const inputClass =
+  'h-14 rounded-xl border border-white/70 bg-white/60 px-4 shadow-sm backdrop-blur-md text-base placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-indigo-500/60 focus-visible:ring-offset-0';
+const labelClass = 'text-base font-normal text-gray-900';
+
+const GoogleIcon = () => (
+  <svg viewBox="0 0 48 48" className="h-6 w-6" aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.9 2.4 30.4 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.1 5.5c4.2-3.9 7.2-9.6 7.2-16.9z" />
+    <path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z" />
+    <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.1-5.5c-2 1.4-4.6 2.3-8.8 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z" />
+  </svg>
+);
+
+type Mode = 'auth' | 'forgot' | 'reset';
+
 export default function Auth() {
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState("signin");
-  
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState('signin');
+  // Opened from a password-reset email? Then show the "new password" form instead of redirecting.
+  const [mode, setMode] = useState<Mode>(() =>
+    typeof window !== 'undefined' && window.location.hash.includes('type=recovery') ? 'reset' : 'auth'
+  );
+
   // Form States
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [isOtpSent, setIsOtpSent] = useState(false);
-  
+
   const [errors, setErrors] = useState<Record<string, string>>({});
-  
+
   const navigate = useNavigate();
-  const { user, loading: authLoading } = useAuth(); 
+  const { user, loading: authLoading } = useAuth();
 
   useEffect(() => {
-    if (user && !authLoading) {
+    if (user && !authLoading && mode !== 'reset') {
       navigate('/dashboard');
     }
-  }, [user, authLoading, navigate]);
+  }, [user, authLoading, mode, navigate]);
+
+  useEffect(() => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') setMode('reset');
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
 
   const validate = (schema: z.ZodObject<any>, data: any) => {
     const result = schema.safeParse(data);
@@ -56,10 +87,60 @@ export default function Auth() {
     return true;
   };
 
+  const handleGoogle = async () => {
+    setGoogleLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/dashboard` },
+      });
+      if (error) throw error;
+    } catch (error: any) {
+      toast.error(error.message || 'Google sign-in failed');
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleForgot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validate(z.object({ email: emailSchema }), { email })) return;
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/auth`,
+      });
+      if (error) throw error;
+      toast.success('If that email has an account, a reset link is on its way.');
+      setMode('auth');
+    } catch (error: any) {
+      toast.error(error.message || 'Could not send reset email');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validate(z.object({ newPassword: passwordSchema }), { newPassword })) return;
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      toast.success('Password updated');
+      window.history.replaceState(null, '', window.location.pathname);
+      setMode('auth');
+      navigate('/dashboard');
+    } catch (error: any) {
+      toast.error(error.message || 'Could not update password');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSignUpStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate(signUpSchema, { email, password, fullName, phone })) return;
-    
+
     setLoading(true);
 
     try {
@@ -77,13 +158,13 @@ export default function Auth() {
       if (error) throw error;
 
       if (data.session) {
-        toast.success("Account created! Logging you in...");
-        navigate('/dashboard'); 
+        toast.success('Account created! Logging you in...');
+        navigate('/dashboard');
         return;
       }
 
       if (data.user && data.user.identities && data.user.identities.length === 0) {
-        toast.error("This email is already registered. Please sign in.");
+        toast.error('This email is already registered. Please sign in.');
         return;
       }
 
@@ -91,7 +172,7 @@ export default function Auth() {
       setIsOtpSent(true);
     } catch (error: any) {
       console.error(error);
-      toast.error(error.message || "Failed to sign up");
+      toast.error(error.message || 'Failed to sign up');
     } finally {
       setLoading(false);
     }
@@ -100,7 +181,7 @@ export default function Auth() {
   const handleSignUpStep2 = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate(z.object({ otp: otpSchema }), { otp })) return;
-    
+
     setLoading(true);
 
     try {
@@ -113,14 +194,14 @@ export default function Auth() {
       if (verifyError) throw verifyError;
 
       toast.success('Account verified and created successfully!');
-      
+
       // Explicitly navigate as soon as the token is verified
       if (data?.session) {
         navigate('/dashboard');
       }
     } catch (error: any) {
       console.error(error);
-      toast.error(error.message || "Invalid OTP or Verification Failed");
+      toast.error(error.message || 'Invalid OTP or Verification Failed');
     } finally {
       setLoading(false);
     }
@@ -140,209 +221,219 @@ export default function Auth() {
       if (error) throw error;
       toast.success('Signed in successfully!');
     } catch (error: any) {
-      toast.error(error.message || "Invalid login credentials");
+      toast.error(error.message || 'Invalid login credentials');
     } finally {
       setLoading(false);
     }
   };
 
   const onTabChange = (v: string) => {
-    setActiveTab(v); 
+    setActiveTab(v);
     setErrors({});
     setIsOtpSent(false);
     setOtp('');
   };
 
-  return (
-    <div className="min-h-screen flex flex-col bg-white relative overflow-hidden">
-      {/* --- New Indigo Background Decor --- */}
-      <div className="absolute top-0 left-0 w-full h-full overflow-hidden z-0 pointer-events-none">
-          <div className="absolute -top-[10%] -left-[10%] w-[40%] h-[40%] rounded-full bg-[#4338CA]/10 blur-3xl" />
-          <div className="absolute bottom-[10%] right-[10%] w-[30%] h-[30%] rounded-full bg-[#4338CA]/10 blur-3xl" />
-      </div>
+  const busy = loading || authLoading;
+  const primaryBtn = 'h-14 w-full rounded-xl bg-slate-900/90 text-lg font-medium text-white shadow-lg shadow-indigo-900/20 backdrop-blur hover:bg-slate-900';
+  const spinner = <Loader2 className="mr-2 h-5 w-5 animate-spin" />;
 
-      <main className="flex-1 flex items-center justify-center p-6 z-10">
+  return (
+    <div className="relative isolate flex min-h-screen flex-col overflow-hidden bg-gradient-to-br from-indigo-100 via-sky-50 to-violet-100">
+      <div aria-hidden className="pointer-events-none absolute -left-24 -top-24 -z-10 h-80 w-80 rounded-full bg-indigo-400/40 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -right-24 top-1/3 -z-10 h-96 w-96 rounded-full bg-fuchsia-300/40 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-28 left-1/4 -z-10 h-80 w-80 rounded-full bg-sky-300/40 blur-3xl" />
+      <main className="flex-1 flex flex-col items-center px-5 pt-12 pb-6">
         <div className="w-full max-w-md">
-          
-          {/* --- BRANDING HEADER --- */}
-          <div className="flex flex-col items-center justify-center gap-3 mb-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-            {/* The actual logo displayed large and clean */}
-            <img src="/logo.png" alt="StockCheck360 Logo" className="h-16 md:h-20 w-auto object-contain drop-shadow-sm" />
-            
-            <div className="flex items-center gap-3 mt-1">
-              <div className="h-[2px] w-8 bg-[#4338CA]/30 rounded-full"></div>
-              <span className="text-xs font-bold text-[#4338CA] uppercase tracking-[0.3em]">Audit Flow</span>
-              <div className="h-[2px] w-8 bg-[#4338CA]/30 rounded-full"></div>
-            </div>
+          {/* --- BRANDING --- */}
+          <div className="flex flex-col items-center gap-2 mb-10 animate-in fade-in duration-500">
+            <img src="/logo.png" alt="StockCheck360 Audit Flow" className="h-16 md:h-20 w-auto object-contain" />
+            <span className="text-xs font-bold text-[#4338CA] uppercase tracking-[0.3em]">Audit Flow</span>
           </div>
 
-          <Card className="border-t-4 border-t-[#4338CA] shadow-xl bg-white/90 backdrop-blur-sm">
-            <CardHeader className="space-y-1 pb-4">
-              <CardTitle className="text-2xl font-bold text-center text-gray-900">Welcome</CardTitle>
-              <CardDescription className="text-center">Sign in to manage your account</CardDescription>
-            </CardHeader>
-            <CardContent>
+          {mode === 'forgot' && (
+            <div className="rounded-3xl border border-white/60 bg-white/45 p-6 shadow-[0_8px_32px_rgba(67,56,202,0.15)] backdrop-blur-2xl backdrop-saturate-150">
+              <button
+                type="button"
+                onClick={() => { setMode('auth'); setErrors({}); }}
+                className="mb-4 inline-flex items-center gap-1 text-sm text-gray-600 hover:text-black"
+              >
+                <ArrowLeft className="h-4 w-4" /> Back to sign in
+              </button>
+              <h2 className="text-xl font-semibold mb-1">Reset your password</h2>
+              <p className="text-sm text-gray-600 mb-5">We will email you a link to choose a new one.</p>
+              <form onSubmit={handleForgot} className="space-y-5">
+                <div className="space-y-2">
+                  <Label htmlFor="forgot-email" className={labelClass}>Email</Label>
+                  <Input id="forgot-email" type="email" placeholder="Enter your email" className={inputClass}
+                    value={email} onChange={(e) => setEmail(e.target.value)} required />
+                  {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+                </div>
+                <Button type="submit" className={primaryBtn} disabled={busy}>
+                  {busy ? spinner : 'Send reset link'}
+                </Button>
+              </form>
+            </div>
+          )}
+
+          {mode === 'reset' && (
+            <div className="rounded-3xl border border-white/60 bg-white/45 p-6 shadow-[0_8px_32px_rgba(67,56,202,0.15)] backdrop-blur-2xl backdrop-saturate-150">
+              <h2 className="text-xl font-semibold mb-1">Choose a new password</h2>
+              <p className="text-sm text-gray-600 mb-5">At least 8 characters.</p>
+              <form onSubmit={handleReset} className="space-y-5">
+                <div className="space-y-2">
+                  <Label htmlFor="new-password" className={labelClass}>New password</Label>
+                  <Input id="new-password" type="password" placeholder="Enter a new password" className={inputClass}
+                    value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+                  {errors.newPassword && <p className="text-xs text-destructive">{errors.newPassword}</p>}
+                </div>
+                <Button type="submit" className={primaryBtn} disabled={busy}>
+                  {busy ? spinner : 'Update password'}
+                </Button>
+              </form>
+            </div>
+          )}
+
+          {mode === 'auth' && (
+            <>
+              {/* --- GOOGLE --- */}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleGoogle}
+                disabled={googleLoading}
+                className="h-14 w-full rounded-xl border-white/70 bg-white/55 text-lg font-normal text-gray-900 shadow-sm backdrop-blur-xl hover:bg-white/80"
+              >
+                {googleLoading ? spinner : <span className="mr-4"><GoogleIcon /></span>}
+                Continue with Google
+              </Button>
+
+              <div className="flex items-center gap-4 my-8">
+                <div className="h-px flex-1 bg-gray-300/70" />
+                <span className="text-lg font-medium text-gray-900">OR</span>
+                <div className="h-px flex-1 bg-gray-300/70" />
+              </div>
+
               <Tabs value={activeTab} onValueChange={onTabChange} className="w-full">
-                <TabsList className="grid w-full grid-cols-2 mb-6 bg-muted/50">
-                  <TabsTrigger 
-                    value="signin"
-                    className="data-[state=active]:bg-white data-[state=active]:text-[#4338CA] data-[state=active]:shadow-sm"
-                  >
+                <TabsList className="grid w-full grid-cols-2 h-14 rounded-2xl border border-white/70 bg-white/40 p-1 mb-5 shadow-sm backdrop-blur-xl">
+                  <TabsTrigger value="signin"
+                    className="h-full rounded-lg text-lg font-normal data-[state=active]:bg-white/80 data-[state=active]:shadow-md">
                     Sign In
                   </TabsTrigger>
-                  <TabsTrigger 
-                    value="signup"
-                    className="data-[state=active]:bg-white data-[state=active]:text-[#4338CA] data-[state=active]:shadow-sm"
-                  >
+                  <TabsTrigger value="signup"
+                    className="h-full rounded-lg text-lg font-normal data-[state=active]:bg-white/80 data-[state=active]:shadow-md">
                     Sign Up
                   </TabsTrigger>
                 </TabsList>
 
-                <TabsContent value="signin" className="mt-0">
-                  <form onSubmit={handleSignIn} className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="signin-email">Email</Label>
-                      <div className="relative">
-                        <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input 
-                          id="signin-email" 
-                          type="email" 
-                          placeholder="your@email.com" 
-                          className={`pl-9 focus-visible:ring-[#4338CA] ${errors.email ? 'border-destructive' : ''}`}
-                          value={email} 
-                          onChange={(e) => setEmail(e.target.value)} 
-                          required
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="signin-password">Password</Label>
-                      <div className="relative">
-                        <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input 
-                          id="signin-password" 
-                          type="password" 
-                          placeholder="••••••••" 
-                          className="pl-9 focus-visible:ring-[#4338CA]" 
-                          value={password} 
-                          onChange={(e) => setPassword(e.target.value)} 
-                          required 
-                        />
-                      </div>
-                    </div>
-                    <Button type="submit" className="w-full bg-[#4338CA] hover:bg-[#4338CA]/90" size="lg" disabled={loading || authLoading}>
-                      {(loading || authLoading) ? <Loader2 className="mr-2 h-4 w-4 animate-spin"/> : 'Sign In'}
-                    </Button>
-                  </form>
-                </TabsContent>
-
-                <TabsContent value="signup" className="mt-0">
-                  <form onSubmit={isOtpSent ? handleSignUpStep2 : handleSignUpStep1} className="space-y-4">
-                    
-                    {/* Step 1: Details */}
-                    <div className={isOtpSent ? 'hidden' : 'space-y-4'}>
+                <div className="rounded-3xl border border-white/60 bg-white/45 p-6 shadow-[0_8px_32px_rgba(67,56,202,0.15)] backdrop-blur-2xl backdrop-saturate-150">
+                  <TabsContent value="signin" className="mt-0">
+                    <form onSubmit={handleSignIn} className="space-y-5">
                       <div className="space-y-2">
-                        <Label htmlFor="signup-name">Full Name</Label>
-                        <div className="relative">
-                          <User className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                          <Input 
-                            id="signup-name" 
-                            value={fullName} 
-                            onChange={(e) => setFullName(e.target.value)} 
-                            className={`pl-9 focus-visible:ring-[#4338CA] ${errors.fullName ? 'border-destructive' : ''}`} 
-                            placeholder="John Doe" 
-                          />
-                        </div>
-                        {errors.fullName && <p className="text-xs text-destructive">{errors.fullName}</p>}
+                        <Label htmlFor="signin-email" className={labelClass}>Email</Label>
+                        <Input id="signin-email" type="email" autoComplete="email" placeholder="Enter your email"
+                          className={`${inputClass} ${errors.email ? 'border-destructive' : ''}`}
+                          value={email} onChange={(e) => setEmail(e.target.value)} required />
                       </div>
-                      
                       <div className="space-y-2">
-                        <Label htmlFor="signup-phone">Mobile Number</Label>
-                        <div className="relative">
-                          <Phone className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                          <Input 
-                            id="signup-phone" 
-                            type="tel" 
-                            value={phone} 
-                            onChange={(e) => setPhone(e.target.value)} 
-                            className={`pl-9 focus-visible:ring-[#4338CA] ${errors.phone ? 'border-destructive' : ''}`} 
-                            placeholder="9876543210" 
-                          />
-                        </div>
-                        {errors.phone && <p className="text-xs text-destructive">{errors.phone}</p>}
+                        <Label htmlFor="signin-password" className={labelClass}>Password</Label>
+                        <Input id="signin-password" type="password" autoComplete="current-password" placeholder="Enter your password"
+                          className={inputClass}
+                          value={password} onChange={(e) => setPassword(e.target.value)} required />
                       </div>
-
-                      <div className="space-y-2">
-                        <Label htmlFor="signup-email">Email</Label>
-                        <div className="relative">
-                          <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                          <Input 
-                            id="signup-email" 
-                            type="email" 
-                            value={email} 
-                            onChange={(e) => setEmail(e.target.value)} 
-                            className={`pl-9 focus-visible:ring-[#4338CA] ${errors.email ? 'border-destructive' : ''}`} 
-                            placeholder="john@example.com" 
-                          />
-                        </div>
-                        {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+                      <div className="flex justify-end">
+                        <button type="button" onClick={() => { setMode('forgot'); setErrors({}); }}
+                          className="text-base text-gray-900 hover:underline">
+                          Forgot Password?
+                        </button>
                       </div>
+                      <Button type="submit" className={primaryBtn} disabled={busy}>
+                        {busy ? spinner : 'Sign In'}
+                      </Button>
+                    </form>
+                  </TabsContent>
 
-                      <div className="space-y-2">
-                        <Label htmlFor="signup-password">Password</Label>
-                        <div className="relative">
-                          <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                          <Input 
-                            id="signup-password" 
-                            type="password" 
-                            value={password} 
-                            onChange={(e) => setPassword(e.target.value)} 
-                            className={`pl-9 focus-visible:ring-[#4338CA] ${errors.password ? 'border-destructive' : ''}`} 
-                            placeholder="Create a password" 
-                          />
-                        </div>
-                        {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
-                      </div>
-                    </div>
-
-                    {/* Step 2: OTP */}
-                    {isOtpSent && (
-                      <div className="space-y-4 animate-in fade-in slide-in-from-right-4">
-                        <div className="text-center space-y-1 mb-4">
-                          <p className="text-sm font-medium">Enter 6-digit code sent to {email}</p>
-                          <Button variant="link" size="sm" className="h-auto p-0 text-xs text-[#4338CA]" onClick={() => setIsOtpSent(false)} type="button">Change Email</Button>
+                  <TabsContent value="signup" className="mt-0">
+                    <form onSubmit={isOtpSent ? handleSignUpStep2 : handleSignUpStep1} className="space-y-5">
+                      {/* Step 1: Details */}
+                      <div className={isOtpSent ? 'hidden' : 'space-y-5'}>
+                        <div className="space-y-2">
+                          <Label htmlFor="signup-name" className={labelClass}>Full Name</Label>
+                          <Input id="signup-name" value={fullName} onChange={(e) => setFullName(e.target.value)}
+                            className={`${inputClass} ${errors.fullName ? 'border-destructive' : ''}`} placeholder="Enter your full name" />
+                          {errors.fullName && <p className="text-xs text-destructive">{errors.fullName}</p>}
                         </div>
                         <div className="space-y-2">
-                          <Label htmlFor="otp">One-Time Password</Label>
-                          <div className="relative">
-                            <KeyRound className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                            <Input 
-                              id="otp" 
-                              value={otp} 
-                              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} 
-                              className={`pl-9 text-center tracking-widest text-lg focus-visible:ring-[#4338CA] ${errors.otp ? 'border-destructive' : ''}`} 
-                              placeholder="000000" 
-                              maxLength={6}
-                            />
-                          </div>
-                          {errors.otp && <p className="text-xs text-destructive">{errors.otp}</p>}
+                          <Label htmlFor="signup-phone" className={labelClass}>Mobile Number</Label>
+                          <Input id="signup-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+                            className={`${inputClass} ${errors.phone ? 'border-destructive' : ''}`} placeholder="Enter your mobile number" />
+                          {errors.phone && <p className="text-xs text-destructive">{errors.phone}</p>}
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="signup-email" className={labelClass}>Email</Label>
+                          <Input id="signup-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                            className={`${inputClass} ${errors.email ? 'border-destructive' : ''}`} placeholder="Enter your email" />
+                          {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="signup-password" className={labelClass}>Password</Label>
+                          <Input id="signup-password" type="password" autoComplete="new-password" value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            className={`${inputClass} ${errors.password ? 'border-destructive' : ''}`} placeholder="Create a password" />
+                          {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
                         </div>
                       </div>
-                    )}
 
-                    <Button type="submit" className="w-full bg-[#4338CA] hover:bg-[#4338CA]/90" size="lg" disabled={loading || authLoading}>
-                      {(loading || authLoading) 
-                        ? (isOtpSent ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Verifying...</> : <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Sending...</>) 
-                        : (isOtpSent ? 'Verify & Create Account' : 'Send OTP & Sign Up')
-                      }
-                    </Button>
-                  </form>
-                </TabsContent>
+                      {/* Step 2: OTP */}
+                      {isOtpSent && (
+                        <div className="space-y-4 animate-in fade-in slide-in-from-right-4">
+                          <div className="text-center space-y-1">
+                            <p className="text-sm font-medium">Enter the 6-digit code sent to {email}</p>
+                            <Button variant="link" size="sm" className="h-auto p-0 text-xs text-gray-700"
+                              onClick={() => setIsOtpSent(false)} type="button">Change Email</Button>
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="otp" className={labelClass}>One-Time Password</Label>
+                            <Input id="otp" inputMode="numeric" value={otp}
+                              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                              className={`${inputClass} text-center tracking-widest text-xl ${errors.otp ? 'border-destructive' : ''}`}
+                              placeholder="000000" maxLength={6} />
+                            {errors.otp && <p className="text-xs text-destructive">{errors.otp}</p>}
+                          </div>
+                        </div>
+                      )}
+
+                      <Button type="submit" className={primaryBtn} disabled={busy}>
+                        {busy
+                          ? (<>{spinner}{isOtpSent ? 'Verifying...' : 'Sending...'}</>)
+                          : (isOtpSent ? 'Verify & Create Account' : 'Send OTP & Sign Up')}
+                      </Button>
+                    </form>
+                  </TabsContent>
+                </div>
               </Tabs>
-            </CardContent>
-          </Card>
+            </>
+          )}
         </div>
       </main>
+
+      {/* --- SUPPORT --- */}
+      {SUPPORT_WHATSAPP && (
+        <footer className="border-t border-white/60 bg-white/30 px-5 py-5 backdrop-blur-xl">
+          <a
+            href={`https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent('Hi, I need help with the StockCheck360 Audit Flow app.')}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mx-auto flex max-w-md items-center gap-4 rounded-2xl border border-green-500/60 bg-white/55 px-4 py-4 shadow-sm backdrop-blur-xl"
+          >
+            <MessageCircle className="h-8 w-8 shrink-0 text-green-500" />
+            <div>
+              <div className="text-lg font-medium text-green-500">Immediate WhatsApp Support</div>
+              <div className="text-sm text-gray-600">Quick resolution – our team is here to resolve app issues for you.</div>
+            </div>
+          </a>
+        </footer>
+      )}
     </div>
   );
 }

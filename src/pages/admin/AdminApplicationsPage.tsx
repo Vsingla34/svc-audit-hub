@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { SignedDocLink } from '@/components/SignedDocLink';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,6 +14,10 @@ import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { DashboardLayout, adminNavItems } from '@/components/DashboardLayout';
 import { ApprovalDiffView } from '@/components/ApprovalDiffView';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+// Untyped handle for the new assignment_resources table until `supabase gen types` is re-run.
+const db = supabase as unknown as SupabaseClient;
 
 export default function AdminApplicationsPage() {
   const queryClient = useQueryClient();
@@ -53,7 +58,7 @@ export default function AdminApplicationsPage() {
           ...app,
           assignment: Array.isArray(app.assignment) ? app.assignment[0] : (app.assignment || {}),
           auditor: Array.isArray(app.auditor) ? app.auditor[0] : (app.auditor || {})
-        })).filter(app => 
+        })).filter(app =>
           ['open', 'allotted'].includes(app.assignment.status) &&
           (app.assignment.status === 'allotted' || app.status === 'pending')
         );
@@ -66,7 +71,7 @@ export default function AdminApplicationsPage() {
             .from('auditor_profiles')
             .select('*')
             .in('user_id', auditorIds);
-            
+
           const detailsMap: Record<string, any> = {};
           profilesData?.forEach(profile => { detailsMap[profile.user_id] = profile; });
           setAuditorDetails(detailsMap);
@@ -85,11 +90,11 @@ export default function AdminApplicationsPage() {
       const { data, error } = await supabase
         .from('auditor_profiles')
         .select(`*, profiles(full_name, email, phone)`)
-        .or('profile_status.eq.pending,bank_status.eq.pending') 
+        .or('profile_status.eq.pending,bank_status.eq.pending')
         .order('updated_at', { ascending: false });
-        
+
       if (error) throw error;
-      
+
       return (data || []).map(kyc => ({
         ...kyc,
         profiles: Array.isArray(kyc.profiles) ? kyc.profiles[0] : (kyc.profiles || {})
@@ -113,21 +118,21 @@ export default function AdminApplicationsPage() {
           } else if (key.includes('count') || key.includes('years') || key.includes('radius')) {
             safeData[key] = 0;
           } else {
-            safeData[key] = null; 
+            safeData[key] = null;
           }
         }
       });
 
       if (type === 'Profile') {
         if (action === 'approve') {
-          Object.assign(updatePayload, safeData); 
+          Object.assign(updatePayload, safeData);
           updatePayload.profile_status = 'approved';
           const { error: roleErr } = await supabase.from('profiles').update({ role: 'auditor' }).eq('id', userId);
           if (roleErr) throw new Error("Failed to update user role: " + roleErr.message);
         } else {
           updatePayload.profile_status = 'rejected';
         }
-        updatePayload.pending_profile_data = null; 
+        updatePayload.pending_profile_data = null;
       } else {
         if (action === 'approve') {
           // CRITICAL SAFETY CHECK: Fetch, verify, and aggressively catch insert/update failures!
@@ -135,17 +140,17 @@ export default function AdminApplicationsPage() {
           if (fetchErr) throw new Error("Failed to check existing bank records: " + fetchErr.message);
 
           if (existingBank) {
-             const { error: updateErr } = await supabase.from('bank_kyc_details').update(safeData).eq('user_id', userId);
-             if (updateErr) throw new Error("Database rejected Bank Update (RLS or Constraint): " + updateErr.message);
+            const { error: updateErr } = await supabase.from('bank_kyc_details').update(safeData).eq('user_id', userId);
+            if (updateErr) throw new Error("Database rejected Bank Update (RLS or Constraint): " + updateErr.message);
           } else {
-             const { error: insertErr } = await supabase.from('bank_kyc_details').insert({ user_id: userId, ...safeData });
-             if (insertErr) throw new Error("Database rejected Bank Insert (RLS or Constraint): " + insertErr.message);
+            const { error: insertErr } = await supabase.from('bank_kyc_details').insert({ user_id: userId, ...safeData });
+            if (insertErr) throw new Error("Database rejected Bank Insert (RLS or Constraint): " + insertErr.message);
           }
           updatePayload.bank_status = 'approved';
         } else {
           updatePayload.bank_status = 'rejected';
         }
-        updatePayload.pending_bank_data = null; 
+        updatePayload.pending_bank_data = null;
       }
 
       // Finally, commit the status change if and ONLY IF the insert/updates above succeeded
@@ -174,17 +179,16 @@ export default function AdminApplicationsPage() {
   };
 
   const fetchBankDetails = async (userId: string) => {
-    setBankDetails(null); 
+    setBankDetails(null);
     try {
       const { data, error } = await supabase.from('bank_kyc_details').select('*').eq('user_id', userId).maybeSingle();
       if (!error && data) setBankDetails(data);
     } catch (error) { console.error("Failed to fetch bank details", error); }
   };
 
-  const getDocUrl = (path: string | null) => {
-    if (!path) return null;
-    return path.startsWith('http') ? path : `https://tcmtmznnjdqjmxetqvdq.supabase.co/storage/v1/object/public/kyc-documents/${path}`;
-  };
+  // Removed: hand-built `/object/public/kyc-documents/...` URLs with a hardcoded
+  // project ref. The bucket is private, so those links never resolved. Document
+  // links now render through <SignedDocLink/>, which mints a signed URL.
 
   useEffect(() => {
     const fetchAppImage = async () => {
@@ -216,20 +220,58 @@ export default function AdminApplicationsPage() {
   }, [applications]);
 
   const openApplicationDetail = (app: any) => {
-     setViewingApplication(app);
-     setAppDetailOpen(true);
-     fetchBankDetails(app.auditor_id);
+    setViewingApplication(app);
+    setAppDetailOpen(true);
+    fetchBankDetails(app.auditor_id);
   };
 
   // --- ASSIGNMENT ALLOCATION LOGIC ---
   const handleAllotAssignment = async (applicationId: string, assignmentId: string, auditorId: string) => {
     try {
-      const { data: assignment } = await supabase.from('assignments').select('client_name, city').eq('id', assignmentId).single();
-      const { error: assignError } = await supabase.from('assignments').update({ status: 'allotted', allotted_to: auditorId }).eq('id', assignmentId);
-      if (assignError) throw assignError;
+      const { data: assignment } = await db
+        .from('assignments')
+        .select('client_name, city, resources_required')
+        .eq('id', assignmentId)
+        .single();
+      const required: number = Math.max(1, Number(assignment?.resources_required) || 1);
+
+      // How many seats are already filled (multi-auditor assignments).
+      let filled = 0;
+      if (required > 1) {
+        const { count } = await db
+          .from('assignment_resources')
+          .select('id', { count: 'exact', head: true })
+          .eq('assignment_id', assignmentId)
+          .in('status', ['confirmed', 'completed']);
+        filled = count ?? 0;
+      }
+      const seatsFullAfterThis = filled + 1 >= required;
+
+      if (required > 1) {
+        // First accepted auditor leads the team; allotted_to follows the lead automatically.
+        const { error: seatError } = await db.from('assignment_resources').upsert(
+          {
+            assignment_id: assignmentId,
+            auditor_id: auditorId,
+            role: filled === 0 ? 'team_lead' : 'auditor',
+            status: 'confirmed',
+            confirmed_at: new Date().toISOString(),
+          },
+          { onConflict: 'assignment_id,auditor_id' }
+        );
+        if (seatError) throw seatError;
+        if (seatsFullAfterThis) {
+          const { error: statusError } = await supabase.from('assignments').update({ status: 'allotted' }).eq('id', assignmentId);
+          if (statusError) throw statusError;
+        }
+      } else {
+        // Single auditor: unchanged. The database creates the seat from allotted_to.
+        const { error: assignError } = await supabase.from('assignments').update({ status: 'allotted', allotted_to: auditorId }).eq('id', assignmentId);
+        if (assignError) throw assignError;
+      }
 
       await supabase.from('applications').update({ status: 'accepted' }).eq('id', applicationId);
-      
+
       await supabase.from('notifications').insert({
         user_id: auditorId,
         title: 'Application Accepted! 🎉',
@@ -239,23 +281,35 @@ export default function AdminApplicationsPage() {
         read: false
       });
 
-      const { data: rejectedApps } = await supabase.from('applications').select('id, auditor_id').eq('assignment_id', assignmentId).neq('id', applicationId);
-      if (rejectedApps && rejectedApps.length > 0) {
-        const rejectedIds = rejectedApps.map(a => a.id);
-        await supabase.from('applications').update({ status: 'rejected' }).in('id', rejectedIds);
+      // Reject the rest only once every seat is filled.
+      if (seatsFullAfterThis) {
+        const { data: rejectedApps } = await supabase
+          .from('applications')
+          .select('id, auditor_id')
+          .eq('assignment_id', assignmentId)
+          .neq('id', applicationId)
+          .neq('status', 'accepted');
+        if (rejectedApps && rejectedApps.length > 0) {
+          const rejectedIds = rejectedApps.map(a => a.id);
+          await supabase.from('applications').update({ status: 'rejected' }).in('id', rejectedIds);
 
-        const notifications = rejectedApps.map(app => ({
-          user_id: app.auditor_id,
-          title: 'Application Update',
-          message: `Thank you for your interest in ${assignment?.client_name || 'the client'}. Another auditor was selected for this assignment.`,
-          type: 'info',
-          related_assignment_id: assignmentId,
-          read: false
-        }));
-        await supabase.from('notifications').insert(notifications);
+          const notifications = rejectedApps.map(app => ({
+            user_id: app.auditor_id,
+            title: 'Application Update',
+            message: `Thank you for your interest in ${assignment?.client_name || 'the client'}. Another auditor was selected for this assignment.`,
+            type: 'info',
+            related_assignment_id: assignmentId,
+            read: false
+          }));
+          await supabase.from('notifications').insert(notifications);
+        }
       }
 
-      toast.success('Assignment allotted & notifications sent!');
+      toast.success(
+        required > 1 && !seatsFullAfterThis
+          ? `Seat ${filled + 1} of ${required} filled. Assignment stays open for the remaining seats.`
+          : 'Assignment allotted & notifications sent!'
+      );
       setAppDetailOpen(false);
       fetchJobApplications();
     } catch (error: any) { toast.error(error.message); }
@@ -277,7 +331,7 @@ export default function AdminApplicationsPage() {
     if (!window.confirm("Are you sure you want to reject all applicants and put this assignment back on the job board?")) return;
     try {
       await supabase.from('applications').update({ status: 'rejected' }).eq('assignment_id', assignmentId);
-      await supabase.from('assignments').update({ applicant_count: 0 }).eq('id', assignmentId); 
+      await supabase.from('assignments').update({ applicant_count: 0 }).eq('id', assignmentId);
       toast.success("All applications rejected. Assignment is back on the job board!");
       fetchJobApplications();
     } catch (error: any) {
@@ -293,12 +347,12 @@ export default function AdminApplicationsPage() {
       if (oldApplication) {
         await supabase.from('applications').update({ status: 'rejected' }).eq('id', oldApplication.id);
       }
-      
+
       await supabase.from('applications').update({ status: 'accepted' }).eq('id', newApplicationId);
-      
-      await supabase.from('assignments').update({ 
+
+      await supabase.from('assignments').update({
         allotted_to: newAuditorId,
-        tracking_details: null 
+        tracking_details: null
       } as any).eq('id', activeAssignmentForRealloc.id);
 
       toast.success("Auditor changed successfully!");
@@ -323,7 +377,7 @@ export default function AdminApplicationsPage() {
         <h3 className="text-lg font-bold flex items-center gap-2 border-b pb-2">
           <Landmark className="h-5 w-5 text-[#4338CA]" /> Bank & Identity Verification
         </h3>
-        
+
         <div className="grid grid-cols-2 gap-4 text-sm bg-muted/10 p-4 rounded-xl border">
           <div><span className="text-muted-foreground block mb-1">Bank Account Number</span> <span className="font-medium">{bankDetails.bank_account_no || 'N/A'}</span></div>
           <div><span className="text-muted-foreground block mb-1">IFSC Code</span> <span className="font-medium uppercase">{bankDetails.ifsc_code || 'N/A'}</span></div>
@@ -336,19 +390,19 @@ export default function AdminApplicationsPage() {
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
             <div className="border rounded-lg p-3 flex flex-col items-center justify-center text-center bg-white shadow-sm">
               <span className="text-sm font-semibold mb-2">PAN Card</span>
-              {bankDetails.pan_card_url ? <a href={getDocUrl(bankDetails.pan_card_url)!} target="_blank" rel="noopener noreferrer" className="text-sm text-[#4338CA] hover:underline font-medium">View Document</a> : <span className="text-xs text-muted-foreground">Not uploaded</span>}
+              {<SignedDocLink path={bankDetails.pan_card_url} label="View Document" />}
             </div>
             <div className="border rounded-lg p-3 flex flex-col items-center justify-center text-center bg-white shadow-sm">
               <span className="text-sm font-semibold mb-2">Aadhaar Front</span>
-              {bankDetails.aadhaar_front_url ? <a href={getDocUrl(bankDetails.aadhaar_front_url)!} target="_blank" rel="noopener noreferrer" className="text-sm text-[#4338CA] hover:underline font-medium">View Document</a> : <span className="text-xs text-muted-foreground">Not uploaded</span>}
+              {<SignedDocLink path={bankDetails.aadhaar_front_url} label="View Document" />}
             </div>
             <div className="border rounded-lg p-3 flex flex-col items-center justify-center text-center bg-white shadow-sm">
               <span className="text-sm font-semibold mb-2">Aadhaar Back</span>
-              {bankDetails.aadhaar_back_url ? <a href={getDocUrl(bankDetails.aadhaar_back_url)!} target="_blank" rel="noopener noreferrer" className="text-sm text-[#4338CA] hover:underline font-medium">View Document</a> : <span className="text-xs text-muted-foreground">Not uploaded</span>}
+              {<SignedDocLink path={bankDetails.aadhaar_back_url} label="View Document" />}
             </div>
             <div className="border rounded-lg p-3 flex flex-col items-center justify-center text-center bg-white shadow-sm">
               <span className="text-sm font-semibold mb-2">Cancelled Cheque</span>
-              {bankDetails.cancelled_cheque_url ? <a href={getDocUrl(bankDetails.cancelled_cheque_url)!} target="_blank" rel="noopener noreferrer" className="text-sm text-[#4338CA] hover:underline font-medium">View Document</a> : <span className="text-xs text-muted-foreground">Not uploaded</span>}
+              {<SignedDocLink path={bankDetails.cancelled_cheque_url} label="View Document" />}
             </div>
           </div>
         </div>
@@ -357,15 +411,15 @@ export default function AdminApplicationsPage() {
   };
 
   if (loading || kycLoading) {
-     return <DashboardLayout title="Applications & KYC" navItems={adminNavItems} activeTab="applications">
-        <div className="flex items-center justify-center h-64 text-muted-foreground animate-pulse">Loading applications and KYC data...</div>
-     </DashboardLayout>;
+    return <DashboardLayout title="Applications & KYC" navItems={adminNavItems} activeTab="applications">
+      <div className="flex items-center justify-center h-64 text-muted-foreground animate-pulse">Loading applications and KYC data...</div>
+    </DashboardLayout>;
   }
 
   return (
     <DashboardLayout title="Applications & KYC" navItems={adminNavItems} activeTab="applications">
       <div className="space-y-10 max-w-7xl mx-auto py-6">
-        
+
         {/* --- SECTION 1: PENDING JOB APPLICATIONS & REALLOCATIONS --- */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
@@ -378,9 +432,9 @@ export default function AdminApplicationsPage() {
           ) : (
             <div className="grid gap-6">
               {Object.entries(groupedApplications).map(([assignmentId, group]) => {
-                 const isAllotted = group.assignment?.status === 'allotted';
-                 
-                 return (
+                const isAllotted = group.assignment?.status === 'allotted';
+
+                return (
                   <Card key={assignmentId} className={`border-l-4 shadow-sm overflow-hidden ${isAllotted ? 'border-l-green-500' : 'border-l-[#4338CA]'}`}>
                     <CardHeader className="bg-muted/10 pb-3 border-b">
                       <div className="flex flex-col md:flex-row justify-between md:items-start gap-4">
@@ -397,52 +451,52 @@ export default function AdminApplicationsPage() {
                           </CardDescription>
                         </div>
                         <div className="flex flex-col items-end gap-2">
-                           <Badge variant="outline" className="bg-background">{group.applicants.length} / 5 Applicants</Badge>
-                           {!isAllotted && (
-                             <Button size="sm" variant="destructive" className="h-8" onClick={() => handleRejectAllAndReopen(assignmentId)}>
-                                <UserX className="h-3.5 w-3.5 mr-1.5" /> Reject All & Reopen
-                             </Button>
-                           )}
-                           {isAllotted && group.applicants.length > 1 && (
-                             <Button variant="outline" size="sm" onClick={() => { setActiveAssignmentForRealloc({...group, id: assignmentId}); setReallocateDialog(true); }}>
-                                <ArrowRightLeft className="h-4 w-4 mr-2 text-primary" /> Change Auditor
-                             </Button>
-                           )}
+                          <Badge variant="outline" className="bg-background">{group.applicants.length} / 5 Applicants</Badge>
+                          {!isAllotted && (
+                            <Button size="sm" variant="destructive" className="h-8" onClick={() => handleRejectAllAndReopen(assignmentId)}>
+                              <UserX className="h-3.5 w-3.5 mr-1.5" /> Reject All & Reopen
+                            </Button>
+                          )}
+                          {isAllotted && group.applicants.length > 1 && (
+                            <Button variant="outline" size="sm" onClick={() => { setActiveAssignmentForRealloc({ ...group, id: assignmentId }); setReallocateDialog(true); }}>
+                              <ArrowRightLeft className="h-4 w-4 mr-2 text-primary" /> Change Auditor
+                            </Button>
+                          )}
                         </div>
                       </div>
                     </CardHeader>
                     <CardContent className="p-0">
                       {isAllotted ? (
                         (() => {
-                           const allottedApp = group.applicants.find(a => a.status === 'accepted');
-                           if (!allottedApp) return <div className="p-6 text-destructive italic">Error: Auditor data missing</div>;
-                           const details = auditorDetails[allottedApp.auditor_id] || {};
+                          const allottedApp = group.applicants.find(a => a.status === 'accepted');
+                          if (!allottedApp) return <div className="p-6 text-destructive italic">Error: Auditor data missing</div>;
+                          const details = auditorDetails[allottedApp.auditor_id] || {};
 
-                           return (
-                              <div className="p-6">
-                                 <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">Currently Allotted To</h4>
-                                 <div className="flex flex-col sm:flex-row items-center justify-between bg-white border rounded-xl p-4 shadow-sm">
-                                    <div className="flex items-center gap-4">
-                                       <Avatar className="h-12 w-12 border">
-                                          <AvatarFallback className="bg-primary/10 text-primary font-bold">
-                                             {allottedApp.auditor?.full_name?.substring(0,2).toUpperCase() || 'U'}
-                                          </AvatarFallback>
-                                       </Avatar>
-                                       <div>
-                                          <h4 className="font-bold text-lg">{allottedApp.auditor?.full_name}</h4>
-                                          <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                                             <span className="flex items-center gap-1"><Star className="h-3.5 w-3.5 text-yellow-500 fill-yellow-500"/> {details.rating || 'New'}</span>
-                                             <span>•</span>
-                                             <span>{allottedApp.auditor?.phone || 'No phone'}</span>
-                                          </div>
-                                       </div>
+                          return (
+                            <div className="p-6">
+                              <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">Currently Allotted To</h4>
+                              <div className="flex flex-col sm:flex-row items-center justify-between bg-white border rounded-xl p-4 shadow-sm">
+                                <div className="flex items-center gap-4">
+                                  <Avatar className="h-12 w-12 border">
+                                    <AvatarFallback className="bg-primary/10 text-primary font-bold">
+                                      {allottedApp.auditor?.full_name?.substring(0, 2).toUpperCase() || 'U'}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                  <div>
+                                    <h4 className="font-bold text-lg">{allottedApp.auditor?.full_name}</h4>
+                                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                                      <span className="flex items-center gap-1"><Star className="h-3.5 w-3.5 text-yellow-500 fill-yellow-500" /> {details.rating || 'New'}</span>
+                                      <span>•</span>
+                                      <span>{allottedApp.auditor?.phone || 'No phone'}</span>
                                     </div>
-                                    <Badge variant="default" className="bg-green-100 text-green-800 hover:bg-green-100 mt-4 sm:mt-0">
-                                       <CheckCircle2 className="h-4 w-4 mr-1.5" /> Allocated
-                                    </Badge>
-                                 </div>
+                                  </div>
+                                </div>
+                                <Badge variant="default" className="bg-green-100 text-green-800 hover:bg-green-100 mt-4 sm:mt-0">
+                                  <CheckCircle2 className="h-4 w-4 mr-1.5" /> Allocated
+                                </Badge>
                               </div>
-                           );
+                            </div>
+                          );
                         })()
                       ) : (
                         <Table>
@@ -463,8 +517,8 @@ export default function AdminApplicationsPage() {
                                   <TableCell>
                                     <div className="font-medium text-base">{app.auditor?.full_name || 'Unknown User'}</div>
                                     <div className="text-xs text-muted-foreground flex flex-col gap-0.5 mt-0.5">
-                                      <span className="flex items-center gap-1"><Mail className="h-3 w-3"/> {app.auditor?.email || 'N/A'}</span>
-                                      <span className="flex items-center gap-1"><Phone className="h-3 w-3"/> {app.auditor?.phone || 'N/A'}</span>
+                                      <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {app.auditor?.email || 'N/A'}</span>
+                                      <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {app.auditor?.phone || 'N/A'}</span>
                                     </div>
                                   </TableCell>
                                   <TableCell className="font-medium">{details.experience_years || 0} Years</TableCell>
@@ -490,7 +544,7 @@ export default function AdminApplicationsPage() {
                       )}
                     </CardContent>
                   </Card>
-                 );
+                );
               })}
             </div>
           )}
@@ -500,13 +554,13 @@ export default function AdminApplicationsPage() {
 
         {/* --- SECTION 2: PROFILE APPROVALS --- */}
         <div className="space-y-4">
-           <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between">
             <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
               <UserCircle className="h-6 w-6 text-blue-600" /> Auditor Profile Approvals
             </h2>
             <Badge variant="secondary" className="text-base bg-blue-100 text-blue-700 hover:bg-blue-100 border-none">{pendingProfiles.length} pending</Badge>
           </div>
-          
+
           <Card>
             <CardContent className="p-0">
               {pendingProfiles.length === 0 ? <p className="text-center py-12 text-muted-foreground bg-muted/10 border-dashed border">No pending profiles to review.</p> : (
@@ -537,13 +591,13 @@ export default function AdminApplicationsPage() {
 
         {/* --- SECTION 3: BANK & KYC APPROVALS --- */}
         <div className="space-y-4">
-           <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between">
             <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
               <Landmark className="h-6 w-6 text-emerald-600" /> Bank & Identity Approvals
             </h2>
             <Badge variant="secondary" className="text-base bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-none">{pendingBanks.length} pending</Badge>
           </div>
-          
+
           <Card>
             <CardContent className="p-0">
               {pendingBanks.length === 0 ? <p className="text-center py-12 text-muted-foreground bg-muted/10 border-dashed border">No pending bank details to review.</p> : (
@@ -573,7 +627,7 @@ export default function AdminApplicationsPage() {
       </div>
 
       {/* --- DIALOGS --- */}
-      
+
       {/* JOB Application Detail Dialog */}
       <Dialog open={appDetailOpen} onOpenChange={setAppDetailOpen}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
@@ -581,47 +635,47 @@ export default function AdminApplicationsPage() {
             <DialogTitle className="text-2xl">Application Review</DialogTitle>
             <DialogDescription>Detailed analysis of applicant profile</DialogDescription>
           </DialogHeader>
-          
+
           {viewingApplication && auditorDetails[viewingApplication.auditor_id] ? (
             <div className="space-y-6 py-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-muted/10 p-4 rounded-xl border">
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
-                     <Avatar className="h-14 w-14 border-2 border-primary/20">
-                        <AvatarImage src={applicantPhotoUrl || ''} className="object-cover" />
-                        <AvatarFallback className="bg-primary/10 text-primary font-bold text-xl">
-                          {viewingApplication.auditor?.full_name?.charAt(0) || 'U'}
-                        </AvatarFallback>
-                     </Avatar>
-                     <div>
-                        <h3 className="font-bold text-lg">{viewingApplication.auditor?.full_name || 'Unknown Auditor'}</h3>
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <MapPin className="h-3 w-3" /> 
-                           {auditorDetails[viewingApplication.auditor_id].base_city || 'Unknown'}, {auditorDetails[viewingApplication.auditor_id].base_state || 'Unknown'}
-                        </div>
-                     </div>
+                    <Avatar className="h-14 w-14 border-2 border-primary/20">
+                      <AvatarImage src={applicantPhotoUrl || ''} className="object-cover" />
+                      <AvatarFallback className="bg-primary/10 text-primary font-bold text-xl">
+                        {viewingApplication.auditor?.full_name?.charAt(0) || 'U'}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div>
+                      <h3 className="font-bold text-lg">{viewingApplication.auditor?.full_name || 'Unknown Auditor'}</h3>
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <MapPin className="h-3 w-3" />
+                        {auditorDetails[viewingApplication.auditor_id].base_city || 'Unknown'}, {auditorDetails[viewingApplication.auditor_id].base_state || 'Unknown'}
+                      </div>
+                    </div>
                   </div>
                   <div className="space-y-1 pt-2">
-                     <div className="flex items-center gap-2 text-sm"><Mail className="h-4 w-4 text-muted-foreground"/> {viewingApplication.auditor?.email || 'N/A'}</div>
-                     <div className="flex items-center gap-2 text-sm"><Phone className="h-4 w-4 text-muted-foreground"/> {viewingApplication.auditor?.phone || 'N/A'}</div>
+                    <div className="flex items-center gap-2 text-sm"><Mail className="h-4 w-4 text-muted-foreground" /> {viewingApplication.auditor?.email || 'N/A'}</div>
+                    <div className="flex items-center gap-2 text-sm"><Phone className="h-4 w-4 text-muted-foreground" /> {viewingApplication.auditor?.phone || 'N/A'}</div>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
-                   <div className="bg-background p-3 rounded-lg border">
-                      <div className="text-xs text-muted-foreground uppercase font-bold">Experience</div>
-                      <div className="text-lg font-semibold">{auditorDetails[viewingApplication.auditor_id].experience_years || 0} Years</div>
-                   </div>
-                   <div className="bg-background p-3 rounded-lg border">
-                      <div className="text-xs text-muted-foreground uppercase font-bold">Rating</div>
-                      <div className="flex items-center gap-1 text-lg font-semibold">
-                         {auditorDetails[viewingApplication.auditor_id].rating || 0} <Star className="h-4 w-4 text-amber-500 fill-amber-500"/>
-                      </div>
-                   </div>
-                   <div className="bg-background p-3 rounded-lg border col-span-2">
-                      <div className="text-xs text-muted-foreground uppercase font-bold">Core Competency</div>
-                      <div className="font-medium text-primary">{auditorDetails[viewingApplication.auditor_id].core_competency || 'N/A'}</div>
-                   </div>
+                  <div className="bg-background p-3 rounded-lg border">
+                    <div className="text-xs text-muted-foreground uppercase font-bold">Experience</div>
+                    <div className="text-lg font-semibold">{auditorDetails[viewingApplication.auditor_id].experience_years || 0} Years</div>
+                  </div>
+                  <div className="bg-background p-3 rounded-lg border">
+                    <div className="text-xs text-muted-foreground uppercase font-bold">Rating</div>
+                    <div className="flex items-center gap-1 text-lg font-semibold">
+                      {auditorDetails[viewingApplication.auditor_id].rating || 0} <Star className="h-4 w-4 text-amber-500 fill-amber-500" />
+                    </div>
+                  </div>
+                  <div className="bg-background p-3 rounded-lg border col-span-2">
+                    <div className="text-xs text-muted-foreground uppercase font-bold">Core Competency</div>
+                    <div className="font-medium text-primary">{auditorDetails[viewingApplication.auditor_id].core_competency || 'N/A'}</div>
+                  </div>
                 </div>
               </div>
 
@@ -647,11 +701,11 @@ export default function AdminApplicationsPage() {
               </DialogFooter>
             </div>
           ) : (
-             <div className="py-10 text-center text-muted-foreground">Loading profile details...</div>
+            <div className="py-10 text-center text-muted-foreground">Loading profile details...</div>
           )}
         </DialogContent>
       </Dialog>
-      
+
       {/* REALLOCATE (CHANGE AUDITOR) DIALOG */}
       <Dialog open={reallocateDialog} onOpenChange={setReallocateDialog}>
         <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
@@ -661,36 +715,36 @@ export default function AdminApplicationsPage() {
               Select an alternate applicant. This will immediately remove the current auditor and notify the new one.
             </DialogDescription>
           </DialogHeader>
-          
+
           <div className="space-y-4 py-4">
-             {activeAssignmentForRealloc?.applicants.filter((a:any) => a.status !== 'accepted').length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">No other applicants available for this assignment.</div>
-             ) : (
-                <div className="divide-y border rounded-xl overflow-hidden">
-                   {activeAssignmentForRealloc?.applicants.filter((a:any) => a.status !== 'accepted').map((app: any) => {
-                      const details = auditorDetails[app.auditor_id] || {};
-                      return (
-                      <div key={app.id} className="p-4 bg-muted/5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-                         <div className="flex items-center gap-3">
-                            <Avatar className="h-10 w-10 border shrink-0">
-                               <AvatarFallback className="bg-primary/10 text-primary">{app.auditor?.full_name?.substring(0,2).toUpperCase() || 'U'}</AvatarFallback>
-                            </Avatar>
-                            <div>
-                               <div className="flex items-center gap-2">
-                                  <h4 className="font-bold text-sm">{app.auditor?.full_name}</h4>
-                                  <span className="text-xs bg-yellow-100 text-yellow-800 px-1.5 py-0.5 rounded flex items-center"><Star className="h-3 w-3 mr-0.5 fill-yellow-500 text-yellow-500"/>{details.rating || 'New'}</span>
-                               </div>
-                               <span className="text-xs text-muted-foreground">Exp: {details.experience_years || 0} Yrs • {details.base_city || 'Unknown City'}</span>
-                            </div>
-                         </div>
-                         <Button size="sm" variant="outline" className="w-full sm:w-auto border-primary/20 text-primary hover:bg-primary hover:text-white" onClick={() => handleChangeAuditor(app.id, app.auditor_id)}>
-                            Select & Allocate
-                         </Button>
+            {activeAssignmentForRealloc?.applicants.filter((a: any) => a.status !== 'accepted').length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">No other applicants available for this assignment.</div>
+            ) : (
+              <div className="divide-y border rounded-xl overflow-hidden">
+                {activeAssignmentForRealloc?.applicants.filter((a: any) => a.status !== 'accepted').map((app: any) => {
+                  const details = auditorDetails[app.auditor_id] || {};
+                  return (
+                    <div key={app.id} className="p-4 bg-muted/5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <Avatar className="h-10 w-10 border shrink-0">
+                          <AvatarFallback className="bg-primary/10 text-primary">{app.auditor?.full_name?.substring(0, 2).toUpperCase() || 'U'}</AvatarFallback>
+                        </Avatar>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-bold text-sm">{app.auditor?.full_name}</h4>
+                            <span className="text-xs bg-yellow-100 text-yellow-800 px-1.5 py-0.5 rounded flex items-center"><Star className="h-3 w-3 mr-0.5 fill-yellow-500 text-yellow-500" />{details.rating || 'New'}</span>
+                          </div>
+                          <span className="text-xs text-muted-foreground">Exp: {details.experience_years || 0} Yrs • {details.base_city || 'Unknown City'}</span>
+                        </div>
                       </div>
-                      );
-                   })}
-                </div>
-             )}
+                      <Button size="sm" variant="outline" className="w-full sm:w-auto border-primary/20 text-primary hover:bg-primary hover:text-white" onClick={() => handleChangeAuditor(app.id, app.auditor_id)}>
+                        Select & Allocate
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setReallocateDialog(false)}>Cancel</Button>
@@ -702,25 +756,25 @@ export default function AdminApplicationsPage() {
       <Dialog open={!!selectedKycAuditor} onOpenChange={(open) => !open && setSelectedKycAuditor(null)}>
         <DialogContent className="max-w-4xl p-0 overflow-hidden border-0">
           {selectedKycAuditor && reviewType && (
-            <ApprovalDiffView 
+            <ApprovalDiffView
               type={reviewType}
-              currentData={reviewType === 'Profile' ? selectedKycAuditor : (bankDetails || {})} 
+              currentData={reviewType === 'Profile' ? selectedKycAuditor : (bankDetails || {})}
               pendingData={reviewType === 'Profile' ? selectedKycAuditor.pending_profile_data : selectedKycAuditor.pending_bank_data}
               isProcessing={resolveApplication.isPending}
-              onApprove={() => resolveApplication.mutate({ 
-                 id: selectedKycAuditor.id, 
-                 userId: selectedKycAuditor.user_id,
-                action: 'approve', 
-                 type: reviewType, 
-                 pendingData: reviewType === 'Profile' ? selectedKycAuditor.pending_profile_data : selectedKycAuditor.pending_bank_data 
-               })}
-              onReject={() => resolveApplication.mutate({ 
-                 id: selectedKycAuditor.id, 
-                 userId: selectedKycAuditor.user_id,
-                action: 'reject', 
-                 type: reviewType, 
-                 pendingData: null 
-               })}
+              onApprove={() => resolveApplication.mutate({
+                id: selectedKycAuditor.id,
+                userId: selectedKycAuditor.user_id,
+                action: 'approve',
+                type: reviewType,
+                pendingData: reviewType === 'Profile' ? selectedKycAuditor.pending_profile_data : selectedKycAuditor.pending_bank_data
+              })}
+              onReject={() => resolveApplication.mutate({
+                id: selectedKycAuditor.id,
+                userId: selectedKycAuditor.user_id,
+                action: 'reject',
+                type: reviewType,
+                pendingData: null
+              })}
             />
           )}
         </DialogContent>

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { SignedDocLink, SignedAvatar } from '@/components/SignedDocLink';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -15,39 +16,25 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { 
-  Loader2, ShieldAlert, Eye, MapPin, Star, 
-  Briefcase, Mail, Phone, User, FileText, ExternalLink, 
+import {
+  Loader2, ShieldAlert, Eye, MapPin, Star,
+  Briefcase, Mail, Phone, User, FileText, ExternalLink,
   Landmark, CheckCircle2, Users, Search, Send, X, Filter
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-function PublicFileLink({ path, label = "View Document" }: { path: string | null, label?: string }) {
-  if (!path) return <span className="text-xs text-muted-foreground italic">Not uploaded</span>;
-  const url = path.startsWith('http') ? path : supabase.storage.from('kyc-documents').getPublicUrl(path).data.publicUrl;
-  return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className="text-[#4338CA] hover:underline flex items-center gap-1 text-sm font-medium w-fit">
-      <FileText className="h-3.5 w-3.5" /> {label} <ExternalLink className="h-3 w-3 opacity-70" />
-    </a>
-  );
-}
-
-function PublicAvatar({ path, fallback }: { path: string | null, fallback: string }) {
-  const url = path ? (path.startsWith('http') ? path : supabase.storage.from('kyc-documents').getPublicUrl(path).data.publicUrl) : '';
-  return (
-    <Avatar className="h-16 w-16 border-2 border-primary/20 shadow-sm">
-      {url ? <AvatarImage src={url} className="object-cover" /> : null}
-      <AvatarFallback className="bg-primary/10 text-primary font-bold text-xl">{fallback}</AvatarFallback>
-    </Avatar>
-  );
-}
+// NOTE: these were built on supabase.storage.getPublicUrl(), which returns a
+// URL even for a PRIVATE bucket. kyc-documents is private, so those links
+// always 403'd. SignedDocLink/SignedAvatar issue a signed URL instead.
+const PublicFileLink = SignedDocLink;
+const PublicAvatar = SignedAvatar;
 
 export function UserRoleManagement() {
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [selectedUserBank, setSelectedUserBank] = useState<any>(null);
   const [isLoadingBank, setIsLoadingBank] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>('all');
-  
+
   // Search & Pagination States
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [visibleCount, setVisibleCount] = useState<number>(50);
@@ -70,7 +57,7 @@ export function UserRoleManagement() {
   }, [activeTab, searchQuery, filterState, filterCity, filterQualification, filterExperience]);
 
   useEffect(() => {
-    setSelectedUserIds(new Set()); 
+    setSelectedUserIds(new Set());
   }, [activeTab]);
 
   const { data: allUsers = [], isLoading } = useQuery({
@@ -122,9 +109,9 @@ export function UserRoleManagement() {
         };
 
         if (audRecord?.profile_status === 'pending' && audRecord?.pending_profile_data) {
-           if (Object.keys(audRecord.pending_profile_data).length > 0) {
-               profileData = { ...profileData, ...audRecord.pending_profile_data };
-           }
+          if (Object.keys(audRecord.pending_profile_data).length > 0) {
+            profileData = { ...profileData, ...audRecord.pending_profile_data };
+          }
         }
 
         return {
@@ -133,7 +120,7 @@ export function UserRoleManagement() {
           email: profile.email,
           phone: profile.phone,
           category,
-          role: roleRecord?.role || 'auditor', 
+          role: roleRecord?.role || 'auditor',
           ...profileData
         };
       });
@@ -166,7 +153,7 @@ export function UserRoleManagement() {
 
   const handleViewProfile = async (user: any) => {
     setSelectedUser(user);
-    setSelectedUserBank(null); 
+    setSelectedUserBank(null);
     setIsLoadingBank(true);
 
     try {
@@ -207,10 +194,10 @@ export function UserRoleManagement() {
   const displayedUsers = filteredUsers.slice(0, visibleCount);
 
   // Count active filters for the badge
-  const activeFilterCount = (filterState !== 'all' ? 1 : 0) + 
-                            (filterCity !== 'all' ? 1 : 0) + 
-                            (filterQualification !== 'all' ? 1 : 0) + 
-                            (filterExperience !== '' ? 1 : 0);
+  const activeFilterCount = (filterState !== 'all' ? 1 : 0) +
+    (filterCity !== 'all' ? 1 : 0) +
+    (filterQualification !== 'all' ? 1 : 0) +
+    (filterExperience !== '' ? 1 : 0);
 
   const clearFilters = () => {
     setFilterState('all');
@@ -284,9 +271,9 @@ export function UserRoleManagement() {
 
   const getCategoryBadge = (category: string) => {
     switch (category) {
-      case 'fully_verified': return <Badge className="bg-green-600 hover:bg-green-600 text-white border-none px-2.5 py-0.5"><CheckCircle2 className="h-3.5 w-3.5 mr-1"/> Fully Verified</Badge>;
-      case 'profile_verified': return <Badge className="bg-blue-600 hover:bg-blue-600 text-white border-none px-2.5 py-0.5"><User className="h-3.5 w-3.5 mr-1"/> Profile Verified</Badge>;
-      default: return <Badge variant="outline" className="text-amber-700 bg-amber-50 border-amber-300 px-2.5 py-0.5"><ShieldAlert className="h-3.5 w-3.5 mr-1"/> OTP / Unverified</Badge>;
+      case 'fully_verified': return <Badge className="bg-green-600 hover:bg-green-600 text-white border-none px-2.5 py-0.5"><CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Fully Verified</Badge>;
+      case 'profile_verified': return <Badge className="bg-blue-600 hover:bg-blue-600 text-white border-none px-2.5 py-0.5"><User className="h-3.5 w-3.5 mr-1" /> Profile Verified</Badge>;
+      default: return <Badge variant="outline" className="text-amber-700 bg-amber-50 border-amber-300 px-2.5 py-0.5"><ShieldAlert className="h-3.5 w-3.5 mr-1" /> OTP / Unverified</Badge>;
     }
   };
 
@@ -330,16 +317,16 @@ export function UserRoleManagement() {
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="p-3 rounded-xl bg-primary/10">
-                 <Users className="h-6 w-6 text-primary" />
+                <Users className="h-6 w-6 text-primary" />
               </div>
               <div>
                 <CardTitle className="text-xl">Auditor Directory</CardTitle>
                 <div className="text-sm text-muted-foreground mt-1">
-                   Showing <span className="font-bold text-foreground">{displayedUsers.length}</span> of <span className="font-bold text-foreground">{filteredUsers.length}</span> users.
+                  Showing <span className="font-bold text-foreground">{displayedUsers.length}</span> of <span className="font-bold text-foreground">{filteredUsers.length}</span> users.
                 </div>
               </div>
             </div>
-            
+
             <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
               <div className="relative w-full sm:w-64">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -373,7 +360,7 @@ export function UserRoleManagement() {
                         </Button>
                       )}
                     </div>
-                    
+
                     <div className="space-y-2">
                       <Label className="text-xs">State</Label>
                       <Select value={filterState} onValueChange={setFilterState}>
@@ -409,13 +396,13 @@ export function UserRoleManagement() {
 
                     <div className="space-y-2">
                       <Label className="text-xs">Min. Experience (Years)</Label>
-                      <Input 
-                        type="number" 
+                      <Input
+                        type="number"
                         min="0"
                         className="h-8"
-                        placeholder="e.g. 3" 
-                        value={filterExperience} 
-                        onChange={(e) => setFilterExperience(e.target.value)} 
+                        placeholder="e.g. 3"
+                        value={filterExperience}
+                        onChange={(e) => setFilterExperience(e.target.value)}
                       />
                     </div>
                   </div>
@@ -470,14 +457,14 @@ export function UserRoleManagement() {
                     </TableCell>
                     <TableCell>{getCategoryBadge(user.category)}</TableCell>
                     <TableCell>
-                       <div className="flex flex-col gap-1.5 w-fit">
-                          <div className="flex items-center justify-between gap-4 text-xs">
-                             <span className="text-muted-foreground">Profile:</span> {getStatusBadge(user.profile_status)}
-                          </div>
-                          <div className="flex items-center justify-between gap-4 text-xs">
-                             <span className="text-muted-foreground">Bank:</span> {getStatusBadge(user.bank_status)}
-                          </div>
-                       </div>
+                      <div className="flex flex-col gap-1.5 w-fit">
+                        <div className="flex items-center justify-between gap-4 text-xs">
+                          <span className="text-muted-foreground">Profile:</span> {getStatusBadge(user.profile_status)}
+                        </div>
+                        <div className="flex items-center justify-between gap-4 text-xs">
+                          <span className="text-muted-foreground">Bank:</span> {getStatusBadge(user.bank_status)}
+                        </div>
+                      </div>
                     </TableCell>
                     <TableCell className="text-right">
                       <Button variant="outline" size="sm" onClick={() => handleViewProfile(user)} className="text-primary border-primary/20 hover:bg-primary/5">
@@ -486,7 +473,7 @@ export function UserRoleManagement() {
                     </TableCell>
                   </TableRow>
                 ))}
-                
+
                 {visibleCount < filteredUsers.length && (
                   <TableRow>
                     <TableCell colSpan={5} className="h-16 text-center">
@@ -522,7 +509,7 @@ export function UserRoleManagement() {
           <DialogFooter className="bg-muted/10 -mx-6 -mb-6 px-6 py-4 border-t flex justify-end gap-2">
             <Button variant="outline" onClick={() => setEmailDialogOpen(false)} disabled={isSendingEmail}>Cancel</Button>
             <Button onClick={handleSendEmail} className="bg-[#4338CA] hover:bg-[#4338CA]/90" disabled={isSendingEmail}>
-              {isSendingEmail ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />} 
+              {isSendingEmail ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
               {isSendingEmail ? 'Sending...' : 'Send Broadcast'}
             </Button>
           </DialogFooter>
@@ -542,8 +529,8 @@ export function UserRoleManagement() {
                 <PublicAvatar path={selectedUser.profile_photo_url} fallback={selectedUser.full_name?.charAt(0).toUpperCase() || 'U'} />
                 <div className="flex-1 space-y-1">
                   <div className="flex items-center gap-3">
-                     <h3 className="font-bold text-xl">{selectedUser.full_name || 'Unknown Name'}</h3>
-                     {getCategoryBadge(selectedUser.category)}
+                    <h3 className="font-bold text-xl">{selectedUser.full_name || 'Unknown Name'}</h3>
+                    {getCategoryBadge(selectedUser.category)}
                   </div>
                   <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                     <span className="flex items-center gap-1"><Mail className="h-3.5 w-3.5" /> {selectedUser.email || 'N/A'}</span>
@@ -558,11 +545,11 @@ export function UserRoleManagement() {
               </div>
 
               {selectedUser.category === 'unverified' && (!selectedUser.profile_status || selectedUser.profile_status === 'unverified') ? (
-                 <div className="bg-amber-50 p-6 rounded-xl border border-amber-200 text-center col-span-2">
-                    <ShieldAlert className="h-8 w-8 text-amber-500 mx-auto mb-2 opacity-50" />
-                    <p className="text-amber-700 font-medium text-lg mb-1">Incomplete Registration</p>
-                    <p className="text-amber-600/80 text-sm">This user created an account via OTP but has not filled out their profile or uploaded any KYC documents yet.</p>
-                 </div>
+                <div className="bg-amber-50 p-6 rounded-xl border border-amber-200 text-center col-span-2">
+                  <ShieldAlert className="h-8 w-8 text-amber-500 mx-auto mb-2 opacity-50" />
+                  <p className="text-amber-700 font-medium text-lg mb-1">Incomplete Registration</p>
+                  <p className="text-amber-600/80 text-sm">This user created an account via OTP but has not filled out their profile or uploaded any KYC documents yet.</p>
+                </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-4">
@@ -578,7 +565,7 @@ export function UserRoleManagement() {
                         <div className="flex flex-wrap gap-1">
                           {selectedUser.preferred_states?.length > 0 || selectedUser.preferred_cities?.length > 0 ? (
                             <>{selectedUser.preferred_states?.map((s: string) => <Badge key={s} variant="secondary" className="font-normal">{s}</Badge>)}
-                               {selectedUser.preferred_cities?.map((c: string) => <Badge key={c} variant="outline" className="font-normal">{c}</Badge>)}</>
+                              {selectedUser.preferred_cities?.map((c: string) => <Badge key={c} variant="outline" className="font-normal">{c}</Badge>)}</>
                           ) : <span className="italic text-muted-foreground">None specified</span>}
                         </div>
                       </div>
