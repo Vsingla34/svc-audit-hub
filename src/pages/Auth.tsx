@@ -25,8 +25,8 @@ const signUpSchema = z.object({ email: emailSchema, password: passwordSchema, fu
 const SUPPORT_WHATSAPP = (import.meta.env.VITE_SUPPORT_WHATSAPP as string | undefined)?.replace(/\D/g, '') || '';
 
 const inputClass =
-  'h-14 rounded-xl border border-white/70 bg-white/60 px-4 shadow-sm backdrop-blur-md text-base placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-indigo-500/60 focus-visible:ring-offset-0';
-const labelClass = 'text-base font-normal text-gray-900';
+  'h-11 rounded-xl border border-slate-200 bg-white px-4 text-base placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-indigo-500/60 focus-visible:ring-offset-0';
+const labelClass = 'text-sm font-medium text-gray-900';
 
 const GoogleIcon = () => (
   <svg viewBox="0 0 48 48" className="h-6 w-6" aria-hidden="true">
@@ -235,24 +235,21 @@ export default function Auth() {
   };
 
   const busy = loading || authLoading;
-  const primaryBtn = 'h-14 w-full rounded-xl bg-slate-900/90 text-lg font-medium text-white shadow-lg shadow-indigo-900/20 backdrop-blur hover:bg-slate-900';
+  const primaryBtn = 'h-12 w-full rounded-xl bg-slate-900 text-base font-medium text-white shadow-sm hover:bg-slate-800';
   const spinner = <Loader2 className="mr-2 h-5 w-5 animate-spin" />;
 
   return (
-    <div className="relative isolate flex min-h-screen flex-col overflow-hidden bg-gradient-to-br from-indigo-100 via-sky-50 to-violet-100">
-      <div aria-hidden className="pointer-events-none absolute -left-24 -top-24 -z-10 h-80 w-80 rounded-full bg-indigo-400/40 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -right-24 top-1/3 -z-10 h-96 w-96 rounded-full bg-fuchsia-300/40 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-28 left-1/4 -z-10 h-80 w-80 rounded-full bg-sky-300/40 blur-3xl" />
-      <main className="flex-1 flex flex-col items-center px-5 pt-12 pb-6">
-        <div className="w-full max-w-md">
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-white">
+      <main className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-5 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="m-auto w-full max-w-md">
           {/* --- BRANDING --- */}
-          <div className="flex flex-col items-center gap-2 mb-10 animate-in fade-in duration-500">
-            <img src="/logo.png" alt="StockCheck360 Audit Flow" className="h-16 md:h-20 w-auto object-contain" />
+          <div className="flex flex-col items-center gap-1 mb-4 animate-in fade-in duration-500">
+            <img src="/logo.png" alt="StockCheck360 Audit Flow" className="h-12 w-auto object-contain sm:h-16" />
             <span className="text-xs font-bold text-[#4338CA] uppercase tracking-[0.3em]">Audit Flow</span>
           </div>
 
           {mode === 'forgot' && (
-            <div className="rounded-3xl border border-white/60 bg-white/45 p-6 shadow-[0_8px_32px_rgba(67,56,202,0.15)] backdrop-blur-2xl backdrop-saturate-150">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <button
                 type="button"
                 onClick={() => { setMode('auth'); setErrors({}); }}
@@ -262,8 +259,8 @@ export default function Auth() {
               </button>
               <h2 className="text-xl font-semibold mb-1">Reset your password</h2>
               <p className="text-sm text-gray-600 mb-5">We will email you a link to choose a new one.</p>
-              <form onSubmit={handleForgot} className="space-y-5">
-                <div className="space-y-2">
+              <form onSubmit={handleForgot} className="space-y-3">
+                <div className="space-y-1">
                   <Label htmlFor="forgot-email" className={labelClass}>Email</Label>
                   <Input id="forgot-email" type="email" placeholder="Enter your email" className={inputClass}
                     value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -277,11 +274,11 @@ export default function Auth() {
           )}
 
           {mode === 'reset' && (
-            <div className="rounded-3xl border border-white/60 bg-white/45 p-6 shadow-[0_8px_32px_rgba(67,56,202,0.15)] backdrop-blur-2xl backdrop-saturate-150">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <h2 className="text-xl font-semibold mb-1">Choose a new password</h2>
               <p className="text-sm text-gray-600 mb-5">At least 8 characters.</p>
-              <form onSubmit={handleReset} className="space-y-5">
-                <div className="space-y-2">
+              <form onSubmit={handleReset} className="space-y-3">
+                <div className="space-y-1">
                   <Label htmlFor="new-password" className={labelClass}>New password</Label>
                   <Input id="new-password" type="password" placeholder="Enter a new password" className={inputClass}
                     value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
@@ -302,40 +299,40 @@ export default function Auth() {
                 variant="outline"
                 onClick={handleGoogle}
                 disabled={googleLoading}
-                className="h-14 w-full rounded-xl border-white/70 bg-white/55 text-lg font-normal text-gray-900 shadow-sm backdrop-blur-xl hover:bg-white/80"
+                className="h-12 w-full rounded-xl border-slate-200 bg-white text-base font-normal text-gray-900 shadow-sm hover:bg-slate-50"
               >
                 {googleLoading ? spinner : <span className="mr-4"><GoogleIcon /></span>}
                 Continue with Google
               </Button>
 
-              <div className="flex items-center gap-4 my-8">
+              <div className="flex items-center gap-4 my-4">
                 <div className="h-px flex-1 bg-gray-300/70" />
-                <span className="text-lg font-medium text-gray-900">OR</span>
+                <span className="text-base font-medium text-gray-900">OR</span>
                 <div className="h-px flex-1 bg-gray-300/70" />
               </div>
 
               <Tabs value={activeTab} onValueChange={onTabChange} className="w-full">
-                <TabsList className="grid w-full grid-cols-2 h-14 rounded-2xl border border-white/70 bg-white/40 p-1 mb-5 shadow-sm backdrop-blur-xl">
+                <TabsList className="grid w-full grid-cols-2 h-12 rounded-xl border border-slate-200 bg-slate-100 p-1 mb-3">
                   <TabsTrigger value="signin"
-                    className="h-full rounded-lg text-lg font-normal data-[state=active]:bg-white/80 data-[state=active]:shadow-md">
+                    className="h-full rounded-lg text-base font-normal data-[state=active]:bg-white data-[state=active]:shadow-sm">
                     Sign In
                   </TabsTrigger>
                   <TabsTrigger value="signup"
-                    className="h-full rounded-lg text-lg font-normal data-[state=active]:bg-white/80 data-[state=active]:shadow-md">
+                    className="h-full rounded-lg text-base font-normal data-[state=active]:bg-white data-[state=active]:shadow-sm">
                     Sign Up
                   </TabsTrigger>
                 </TabsList>
 
-                <div className="rounded-3xl border border-white/60 bg-white/45 p-6 shadow-[0_8px_32px_rgba(67,56,202,0.15)] backdrop-blur-2xl backdrop-saturate-150">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                   <TabsContent value="signin" className="mt-0">
-                    <form onSubmit={handleSignIn} className="space-y-5">
-                      <div className="space-y-2">
+                    <form onSubmit={handleSignIn} className="space-y-3">
+                      <div className="space-y-1">
                         <Label htmlFor="signin-email" className={labelClass}>Email</Label>
                         <Input id="signin-email" type="email" autoComplete="email" placeholder="Enter your email"
                           className={`${inputClass} ${errors.email ? 'border-destructive' : ''}`}
                           value={email} onChange={(e) => setEmail(e.target.value)} required />
                       </div>
-                      <div className="space-y-2">
+                      <div className="space-y-1">
                         <Label htmlFor="signin-password" className={labelClass}>Password</Label>
                         <Input id="signin-password" type="password" autoComplete="current-password" placeholder="Enter your password"
                           className={inputClass}
@@ -343,7 +340,7 @@ export default function Auth() {
                       </div>
                       <div className="flex justify-end">
                         <button type="button" onClick={() => { setMode('forgot'); setErrors({}); }}
-                          className="text-base text-gray-900 hover:underline">
+                          className="text-sm text-gray-900 hover:underline">
                           Forgot Password?
                         </button>
                       </div>
@@ -354,28 +351,28 @@ export default function Auth() {
                   </TabsContent>
 
                   <TabsContent value="signup" className="mt-0">
-                    <form onSubmit={isOtpSent ? handleSignUpStep2 : handleSignUpStep1} className="space-y-5">
+                    <form onSubmit={isOtpSent ? handleSignUpStep2 : handleSignUpStep1} className="space-y-3">
                       {/* Step 1: Details */}
-                      <div className={isOtpSent ? 'hidden' : 'space-y-5'}>
-                        <div className="space-y-2">
+                      <div className={isOtpSent ? 'hidden' : 'space-y-3'}>
+                        <div className="space-y-1">
                           <Label htmlFor="signup-name" className={labelClass}>Full Name</Label>
                           <Input id="signup-name" value={fullName} onChange={(e) => setFullName(e.target.value)}
                             className={`${inputClass} ${errors.fullName ? 'border-destructive' : ''}`} placeholder="Enter your full name" />
                           {errors.fullName && <p className="text-xs text-destructive">{errors.fullName}</p>}
                         </div>
-                        <div className="space-y-2">
+                        <div className="space-y-1">
                           <Label htmlFor="signup-phone" className={labelClass}>Mobile Number</Label>
                           <Input id="signup-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
                             className={`${inputClass} ${errors.phone ? 'border-destructive' : ''}`} placeholder="Enter your mobile number" />
                           {errors.phone && <p className="text-xs text-destructive">{errors.phone}</p>}
                         </div>
-                        <div className="space-y-2">
+                        <div className="space-y-1">
                           <Label htmlFor="signup-email" className={labelClass}>Email</Label>
                           <Input id="signup-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
                             className={`${inputClass} ${errors.email ? 'border-destructive' : ''}`} placeholder="Enter your email" />
                           {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
                         </div>
-                        <div className="space-y-2">
+                        <div className="space-y-1">
                           <Label htmlFor="signup-password" className={labelClass}>Password</Label>
                           <Input id="signup-password" type="password" autoComplete="new-password" value={password}
                             onChange={(e) => setPassword(e.target.value)}
@@ -392,7 +389,7 @@ export default function Auth() {
                             <Button variant="link" size="sm" className="h-auto p-0 text-xs text-gray-700"
                               onClick={() => setIsOtpSent(false)} type="button">Change Email</Button>
                           </div>
-                          <div className="space-y-2">
+                          <div className="space-y-1">
                             <Label htmlFor="otp" className={labelClass}>One-Time Password</Label>
                             <Input id="otp" inputMode="numeric" value={otp}
                               onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -419,17 +416,17 @@ export default function Auth() {
 
       {/* --- SUPPORT --- */}
       {SUPPORT_WHATSAPP && (
-        <footer className="border-t border-white/60 bg-white/30 px-5 py-5 backdrop-blur-xl">
+        <footer className="border-t border-slate-200 bg-white px-5 py-2.5">
           <a
             href={`https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent('Hi, I need help with the StockCheck360 Audit Flow app.')}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="mx-auto flex max-w-md items-center gap-4 rounded-2xl border border-green-500/60 bg-white/55 px-4 py-4 shadow-sm backdrop-blur-xl"
+            className="mx-auto flex max-w-md items-center gap-3 rounded-xl border border-green-500/60 bg-white px-3 py-2.5"
           >
-            <MessageCircle className="h-8 w-8 shrink-0 text-green-500" />
+            <MessageCircle className="h-6 w-6 shrink-0 text-green-500" />
             <div>
-              <div className="text-lg font-medium text-green-500">Immediate WhatsApp Support</div>
-              <div className="text-sm text-gray-600">Quick resolution – our team is here to resolve app issues for you.</div>
+              <div className="text-base font-medium text-green-600">Immediate WhatsApp Support</div>
+              <div className="text-xs text-gray-600">Our team will help resolve app issues quickly.</div>
             </div>
           </a>
         </footer>
