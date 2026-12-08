@@ -2,10 +2,11 @@ import React, { Suspense, lazy, useEffect } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, Outlet } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { AppShell } from "./components/DashboardLayout";
+import { prefetchAuditorData } from "./lib/prefetch";
 
 // 🔥 Added the import for the Push Notifications hook
 import { usePushNotifications } from "./hooks/usePushNotifications";
@@ -14,31 +15,44 @@ import { usePushNotifications } from "./hooks/usePushNotifications";
 import Auth from "./pages/Auth";
 import Dashboard from "./pages/Dashboard";
 
+// Lazy page loader that names the file when a module has no default export
+// (usually a page file that was saved incompletely) instead of crashing opaquely.
+function lazyPage(name: string, load: () => Promise<any>) {
+  return lazy(() =>
+    load().then((m) => {
+      if (!m || typeof m.default !== "function" && typeof m.default !== "object") {
+        throw new Error(`Page "${name}" has no default export. Re-copy src/pages/${name}.tsx and save it fully.`);
+      }
+      return m;
+    })
+  );
+}
+
 // 2. Lazy loaded Admin Pages
-const AdminOverviewPage = lazy(() => import("./pages/admin/AdminOverviewPage"));
-const AdminAssignmentsPage = lazy(() => import("./pages/admin/AdminAssignmentsPage"));
-const AdminApplicationsPage = lazy(() => import("./pages/admin/AdminApplicationsPage"));
-const AdminDeadlinesPage = lazy(() => import("./pages/admin/AdminDeadlinesPage"));
-const AdminReportsPage = lazy(() => import("./pages/admin/AdminReportsPage"));
-const AdminAttendancePage = lazy(() => import("./pages/admin/AdminAttendancePage"));
+const AdminOverviewPage = lazyPage("admin/AdminOverviewPage", () => import("./pages/admin/AdminOverviewPage"));
+const AdminAssignmentsPage = lazyPage("admin/AdminAssignmentsPage", () => import("./pages/admin/AdminAssignmentsPage"));
+const AdminApplicationsPage = lazyPage("admin/AdminApplicationsPage", () => import("./pages/admin/AdminApplicationsPage"));
+const AdminDeadlinesPage = lazyPage("admin/AdminDeadlinesPage", () => import("./pages/admin/AdminDeadlinesPage"));
+const AdminReportsPage = lazyPage("admin/AdminReportsPage", () => import("./pages/admin/AdminReportsPage"));
+const AdminAttendancePage = lazyPage("admin/AdminAttendancePage", () => import("./pages/admin/AdminAttendancePage"));
 
 // NEW UNIFIED USERS PAGE
-const AdminUsersPage = lazy(() => import("./pages/admin/AdminUsersPage"));
+const AdminUsersPage = lazyPage("admin/AdminUsersPage", () => import("./pages/admin/AdminUsersPage"));
 
 // 3. Lazy loaded Auditor Pages
-const AuditorAvailableJobsPage = lazy(() => import("./pages/auditor/AuditorAvailableJobsPage"));
-const AuditorMyApplicationsPage = lazy(() => import("./pages/auditor/AuditorMyApplicationsPage"));
-const AuditorMyAssignmentsPage = lazy(() => import("./pages/auditor/AuditorMyAssignmentsPage"));
-const AuditorAnalyticsPage = lazy(() => import("./pages/auditor/AuditorAnalyticsPage"));
+const AuditorAvailableJobsPage = lazyPage("auditor/AuditorAvailableJobsPage", () => import("./pages/auditor/AuditorAvailableJobsPage"));
+const AuditorMyApplicationsPage = lazyPage("auditor/AuditorMyApplicationsPage", () => import("./pages/auditor/AuditorMyApplicationsPage"));
+const AuditorMyAssignmentsPage = lazyPage("auditor/AuditorMyAssignmentsPage", () => import("./pages/auditor/AuditorMyAssignmentsPage"));
+const AuditorAnalyticsPage = lazyPage("auditor/AuditorAnalyticsPage", () => import("./pages/auditor/AuditorAnalyticsPage"));
 
 // 4. Lazy loaded Shared Pages
-const AuditorProfileSetup = lazy(() => import("./pages/AuditorProfileSetup"));
-const ProfileEdit = lazy(() => import("./pages/ProfileEdit"));
-const BankKycDetails = lazy(() => import("./pages/BankKycDetails"));
-const PaymentsDashboard = lazy(() => import("./pages/PaymentsDashboard"));
-const MapView = lazy(() => import("./pages/MapView"));
-const AssignmentDetail = lazy(() => import("./pages/AssignmentDetail"));
-const NotFound = lazy(() => import("./pages/NotFound"));
+const AuditorProfileSetup = lazyPage("AuditorProfileSetup", () => import("./pages/AuditorProfileSetup"));
+const ProfileEdit = lazyPage("ProfileEdit", () => import("./pages/ProfileEdit"));
+const BankKycDetails = lazyPage("BankKycDetails", () => import("./pages/BankKycDetails"));
+const PaymentsDashboard = lazyPage("PaymentsDashboard", () => import("./pages/PaymentsDashboard"));
+const MapView = lazyPage("MapView", () => import("./pages/MapView"));
+const AssignmentDetail = lazyPage("AssignmentDetail", () => import("./pages/AssignmentDetail"));
+const NotFound = lazyPage("NotFound", () => import("./pages/NotFound"));
 
 const routeLoaders = [
   () => import("./pages/admin/AdminOverviewPage"),
@@ -64,7 +78,7 @@ const routeLoaders = [
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 60 * 5,
+      staleTime: 1000 * 30,
       gcTime: 1000 * 60 * 30,
       refetchOnWindowFocus: false,
       retry: 1,
@@ -118,8 +132,9 @@ const ProtectedRoute = ({
 };
 
 const ProtectedShell = () => {
-  const { user, loading } = useAuth();
+  const { user, loading, userRole } = useAuth();
   const location = useLocation();
+  const queryClient = useQueryClient();
 
   // 🔥 TRIGGER THE HOOK HERE
   // This silently checks permission and saves the token to Supabase
@@ -134,6 +149,14 @@ const ProtectedShell = () => {
     const id = w.requestIdleCallback ? w.requestIdleCallback(warm, { timeout: 2500 }) : setTimeout(warm, 800);
     return () => { w.cancelIdleCallback ? w.cancelIdleCallback(id) : clearTimeout(id); };
   }, [user]);
+
+  // Pre-load every auditor page's data as soon as we know who is signed in.
+  useEffect(() => {
+    if (!user || !userRole) return;
+    const role = userRole.toLowerCase();
+    if (role === 'admin' || role === 'super_admin') return;
+    prefetchAuditorData(queryClient, user.id);
+  }, [user?.id, userRole, queryClient]);
 
   if (loading) return <GlobalLoader />;
   if (!user) return <Navigate to="/auth" state={{ from: location }} replace />;

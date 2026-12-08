@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
@@ -21,7 +22,7 @@ const DOCS: { key: string; label: string; required: boolean; accept: string; idl
 
 export default function BankKycDetails() {
   const { user } = useAuth();
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
   const [bankStatus, setBankStatus] = useState<string>('unverified');
@@ -38,26 +39,22 @@ export default function BankKycDetails() {
     aadhaar_back_url: ''
   });
 
-  useEffect(() => {
-    if (user) fetchBankDetails();
-  }, [user]);
+  // Cached + prefetched after login, so opening this page shows the form immediately.
+  const { data: rows, isLoading: loading, isError } = useQuery({
+    queryKey: ['bank-kyc-edit', user?.id],
+    queryFn: async () => {
+      const { data: bankData } = await supabase.from('bank_kyc_details').select('*').eq('user_id', user?.id).maybeSingle();
+      const { data: audProfile } = await supabase.from('auditor_profiles').select('bank_status, pending_bank_data').eq('user_id', user?.id).maybeSingle();
+      return { bankData, audProfile } as { bankData: any; audProfile: any };
+    },
+    enabled: !!user?.id,
+  });
 
-  const fetchBankDetails = async () => {
-    setLoading(true);
-    try {
+  useEffect(() => { if (isError) toast.error('Failed to load banking details'); }, [isError]);
+  useLayoutEffect(() => { if (rows) applyRows(rows.bankData, rows.audProfile); }, [rows]);
 
-      const { data: bankData } = await supabase
-        .from('bank_kyc_details')
-        .select('*')
-        .eq('user_id', user?.id)
-        .maybeSingle();
-
-      const { data: audProfile } = await supabase
-        .from('auditor_profiles')
-        .select('bank_status, pending_bank_data')
-        .eq('user_id', user?.id)
-        .maybeSingle();
-
+  const applyRows = (bankData: any, audProfile: any) => {
+    {
       setBankStatus(audProfile?.bank_status || 'unverified');
 
       const isPending = audProfile?.bank_status === 'pending';
@@ -81,10 +78,6 @@ export default function BankKycDetails() {
         aadhaar_back_url: getValue('aadhaar_back_url')
       });
 
-    } catch (error: any) {
-      toast.error('Failed to load banking details');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -180,6 +173,8 @@ export default function BankKycDetails() {
         if (error) throw error;
       }
 
+      queryClient.invalidateQueries({ queryKey: ['bank-kyc-edit', user.id] });
+      queryClient.invalidateQueries({ queryKey: ['bank-kyc'] });
       setBankStatus('pending');
       toast.success('Details saved! Submitted for Admin Approval.');
     } catch (error: any) {

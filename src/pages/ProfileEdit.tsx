@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
@@ -59,7 +60,7 @@ function UploadBox({ label, approval, uploading, done, accept, idleText, onFile,
 export default function ProfileEdit() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
 
@@ -74,18 +75,22 @@ export default function ProfileEdit() {
     address: '', resume_url: '', profile_photo_url: ''
   });
 
-  useEffect(() => {
-    if (user) fetchProfileData();
-  }, [user]);
-
-  const fetchProfileData = async () => {
-    setLoading(true);
-    try {
+  // Cached + prefetched after login, so opening this page shows the form immediately.
+  const { data: rows, isLoading: loading, isError } = useQuery({
+    queryKey: ['profile-edit', user?.id],
+    queryFn: async () => {
       const { data: profile } = await supabase.from('profiles').select('*').eq('id', user?.id).single();
       const { data: audProfile } = await supabase.from('auditor_profiles').select('*').eq('user_id', user?.id).maybeSingle();
+      return { profile, audProfile } as { profile: any; audProfile: any };
+    },
+    enabled: !!user?.id,
+  });
 
-      setProfileStatus(audProfile?.profile_status || 'unverified');
+  useEffect(() => { if (isError) toast.error('Failed to load profile data'); }, [isError]);
+  useLayoutEffect(() => { if (rows) applyRows(rows.profile, rows.audProfile); }, [rows]);
 
+  const applyRows = (profile: any, audProfile: any) => {
+    {
       // Store a snapshot of ONLY the live fields that require approval for comparison
       setOriginalSensitiveData({
         qualifications: audProfile?.qualifications?.join(', ') || '',
@@ -130,10 +135,6 @@ export default function ProfileEdit() {
         resume_url: getValue('resume_url'),
         profile_photo_url: getValue('profile_photo_url')
       });
-    } catch (error: any) {
-      toast.error('Failed to load profile data');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -248,6 +249,8 @@ export default function ProfileEdit() {
         toast.success('Profile updated instantly!');
       }
 
+      queryClient.invalidateQueries({ queryKey: ['profile-edit', user.id] });
+      queryClient.invalidateQueries({ queryKey: ['auditor-profile'] });
       navigate('/dashboard');
     } catch (error: any) {
       toast.error(error.message || 'Failed to save profile');

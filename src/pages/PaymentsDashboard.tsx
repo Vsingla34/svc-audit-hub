@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -23,29 +24,15 @@ const GLASS = 'rounded-2xl border border-white/50 bg-white/30 shadow-lg shadow-i
 
 export default function PaymentsDashboard() {
   const { user, userRole } = useAuth();
-  const [invoices, setInvoices] = useState<any[]>([]);
-  const [assignments, setAssignments] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
   // Dialog States
   const [paymentDialog, setPaymentDialog] = useState<{ open: boolean; invoice: any }>({ open: false, invoice: null });
   const [paymentStatus, setPaymentStatus] = useState<string>('');
   const [paymentRef, setPaymentRef] = useState('');
   const [paymentRemarks, setPaymentRemarks] = useState('');
 
-  const [stats, setStats] = useState({
-    total: 0,
-    pending: 0,
-    paid: 0,
-    totalAmount: 0,
-  });
-
-  useEffect(() => {
-    fetchData();
-  }, [user, userRole]);
-
-  const fetchData = async () => {
-    try {
+  const invoiceQuery = useQuery({
+    queryKey: ['payments', user?.id, userRole],
+    queryFn: async () => {
       let invoicesQuery = supabase
         .from('invoices')
         .select(`
@@ -61,13 +48,13 @@ export default function PaymentsDashboard() {
 
       const { data: invoicesData, error: invoicesError } = await invoicesQuery;
       if (invoicesError) throw invoicesError;
-      setInvoices(invoicesData || []);
 
       const total = invoicesData?.length || 0;
       const pending = invoicesData?.filter(i => i.payment_status === 'pending' || i.payment_status === 'processing').length || 0;
       const paid = invoicesData?.filter(i => i.payment_status === 'paid').length || 0;
       const totalAmount = invoicesData?.reduce((sum, i) => sum + Number(i.net_payable), 0) || 0;
-      setStats({ total, pending, paid, totalAmount });
+      const stats = { total, pending, paid, totalAmount };
+      let assignments: any[] = [];
 
       if (userRole === 'auditor') {
         // Every confirmed/completed seat this auditor holds, on completed assignments.
@@ -93,7 +80,7 @@ export default function PaymentsDashboard() {
         const earningsByResource = new Map<string, any>((earnings || []).map((e: any) => [e.resource_id, e]));
 
         const invoicedIds = new Set((invoicesData || []).map(i => i.assignment_id));
-        const available = (seats || [])
+        assignments = (seats || [])
           .filter((r: any) => r.assignment?.status === 'completed' && !invoicedIds.has(r.assignment_id))
           .map((r: any) => {
             const a = r.assignment;
@@ -117,14 +104,16 @@ export default function PaymentsDashboard() {
             };
           });
 
-        setAssignments(available);
       }
-    } catch (error: any) {
-      toast.error(error.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+      return { invoices: invoicesData || [], assignments, stats };
+    },
+    enabled: !!user?.id && !!userRole,
+  });
+  const invoices: any[] = invoiceQuery.data?.invoices ?? [];
+  const assignments: any[] = invoiceQuery.data?.assignments ?? [];
+  const stats = invoiceQuery.data?.stats ?? { total: 0, pending: 0, paid: 0, totalAmount: 0 };
+  const loading = invoiceQuery.isLoading;
+  const fetchData = () => invoiceQuery.refetch();
 
   const generateInvoiceNumber = () => {
     const timestamp = Date.now();
@@ -393,113 +382,126 @@ export default function PaymentsDashboard() {
   // ==========================================
   return (
     <DashboardLayout title="Platform Finance" navItems={navItems} activeTab="payments">
-      <div className="space-y-8 max-w-7xl mx-auto">
-
-        {/* Admin Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Total Invoices</CardDescription>
-              <CardTitle className="text-3xl flex items-center gap-2">
-                <FileText className="h-6 w-6 text-blue-500" />
-                {stats.total}
-              </CardTitle>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Pending Payouts</CardDescription>
-              <CardTitle className="text-3xl flex items-center gap-2">
-                <Clock className="h-6 w-6 text-amber-500" />
-                {stats.pending}
-              </CardTitle>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Settled Payouts</CardDescription>
-              <CardTitle className="text-3xl flex items-center gap-2">
-                <CheckCircle className="h-6 w-6 text-green-500" />
-                {stats.paid}
-              </CardTitle>
-            </CardHeader>
-          </Card>
-          <Card className="bg-primary text-primary-foreground">
-            <CardHeader className="pb-2">
-              <CardDescription className="text-primary-foreground/80">Total Value (Net)</CardDescription>
-              <CardTitle className="text-3xl flex items-center gap-2">
-                <IndianRupee className="h-6 w-6" />
-                {Number(stats.totalAmount).toLocaleString('en-IN')}
-              </CardTitle>
-            </CardHeader>
-          </Card>
+      <div className="relative isolate mx-auto w-full max-w-[1600px] min-w-0 space-y-5 py-1">
+        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+          <div className="absolute -left-16 top-10 h-80 w-80 rounded-full bg-indigo-500/60 blur-3xl" />
+          <div className="absolute right-0 top-1/3 h-96 w-96 rounded-full bg-sky-400/60 blur-3xl" />
+          <div className="absolute bottom-10 left-1/4 h-80 w-80 rounded-full bg-fuchsia-400/40 blur-3xl" />
         </div>
 
-        {/* Admin All Invoices Table */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Invoice Management</CardTitle>
-            <CardDescription>Review and process payments for completed assignments</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Invoice / Date</TableHead>
-                    <TableHead>Auditor</TableHead>
-                    <TableHead>Assignment</TableHead>
-                    <TableHead className="text-right">Net Payable</TableHead>
-                    <TableHead className="text-center">Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {invoices.length === 0 && (
-                    <TableRow><TableCell colSpan={6} className="text-center py-6 text-muted-foreground">No invoices found.</TableCell></TableRow>
-                  )}
-                  {invoices.map((invoice) => (
-                    <TableRow key={invoice.id}>
-                      <TableCell>
-                        <div className="font-mono text-xs font-medium">{invoice.invoice_number}</div>
-                        <div className="text-xs text-muted-foreground mt-1">
-                          {invoice.invoice_date ? new Date(invoice.invoice_date).toLocaleDateString('en-IN') : 'N/A'}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium">{invoice.auditor?.full_name || 'Unknown'}</div>
-                        <div className="text-xs text-muted-foreground">{invoice.auditor?.email}</div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium truncate max-w-[200px]">{invoice.assignment?.client_name}</div>
-                        <div className="text-xs text-muted-foreground truncate max-w-[200px]">{invoice.assignment?.branch_name}</div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="font-bold text-primary">₹ {Number(invoice.net_payable).toLocaleString('en-IN')}</div>
-                        <div className="text-[10px] text-muted-foreground">TDS: ₹ {Number(invoice.tds_amount).toLocaleString('en-IN')}</div>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <StatusBadge status={invoice.payment_status} />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {invoice.payment_status !== 'paid' ? (
-                          <Button size="sm" onClick={() => {
-                            setPaymentStatus(invoice.payment_status);
-                            setPaymentDialog({ open: true, invoice });
-                          }}>
-                            Update
-                          </Button>
-                        ) : (
-                          <Button size="sm" variant="outline" disabled>Settled</Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+        {/* Stats: 2 per row on phones, 4 across on desktop */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            { label: 'Total invoices', value: String(stats.total) },
+            { label: 'Pending payouts', value: String(stats.pending) },
+            { label: 'Settled payouts', value: String(stats.paid) },
+            { label: 'Total value (net)', value: `₹ ${Number(stats.totalAmount).toLocaleString('en-IN')}`, accent: true },
+          ].map((t) => (
+            <div key={t.label} className={`min-w-0 p-4 ${t.accent ? 'rounded-2xl border border-indigo-300/50 bg-indigo-600/85 text-white shadow-lg shadow-indigo-900/20 backdrop-blur-xl' : GLASS}`}>
+              <p className={`text-sm ${t.accent ? 'text-indigo-100' : 'text-slate-600'}`}>{t.label}</p>
+              <p className="mt-1 break-words text-xl font-semibold sm:text-2xl">{t.value}</p>
             </div>
-          </CardContent>
-        </Card>
+          ))}
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Invoice management</h2>
+            <p className="text-sm text-slate-600">Review and process payments for completed assignments.</p>
+          </div>
+
+          {invoices.length === 0 ? (
+            <div className={`${GLASS} p-8 text-center text-sm text-slate-600`}>No invoices found.</div>
+          ) : (
+            <>
+              {/* Phones and small tablets: cards */}
+              <div className="grid gap-3 lg:hidden">
+                {invoices.map((invoice) => (
+                  <article key={invoice.id} className={`${GLASS} min-w-0 p-4`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="break-words font-semibold text-slate-900">{invoice.auditor?.full_name || 'Unknown'}</p>
+                        <p className="break-all text-xs text-slate-600">{invoice.auditor?.email}</p>
+                      </div>
+                      <StatusBadge status={invoice.payment_status} />
+                    </div>
+                    <p className="mt-2 break-words text-sm text-slate-800">
+                      {invoice.assignment?.client_name}
+                      {invoice.assignment?.branch_name ? <span className="text-slate-600"> · {invoice.assignment.branch_name}</span> : null}
+                    </p>
+                    <p className="mt-1 break-all font-mono text-[11px] text-slate-500">
+                      {invoice.invoice_number} · {invoice.invoice_date ? new Date(invoice.invoice_date).toLocaleDateString('en-IN') : 'N/A'}
+                    </p>
+                    <div className="mt-3 flex items-end justify-between gap-3 border-t border-white/60 pt-3">
+                      <div>
+                        <p className="text-xs text-slate-500">Net payable</p>
+                        <p className="text-lg font-semibold text-indigo-700">₹ {Number(invoice.net_payable).toLocaleString('en-IN')}</p>
+                        <p className="text-[11px] text-slate-500">TDS ₹ {Number(invoice.tds_amount).toLocaleString('en-IN')}</p>
+                      </div>
+                      {invoice.payment_status !== 'paid' ? (
+                        <Button size="sm" className="h-10 rounded-xl bg-indigo-600 px-5 hover:bg-indigo-700" onClick={() => {
+                          setPaymentStatus(invoice.payment_status);
+                          setPaymentDialog({ open: true, invoice });
+                        }}>Update</Button>
+                      ) : (
+                        <Button size="sm" variant="outline" className="h-10 rounded-xl" disabled>Settled</Button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {/* Desktop: frosted table */}
+              <div className={`${GLASS} hidden overflow-hidden lg:block`}>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-white/50">
+                      <TableHead>Invoice / Date</TableHead>
+                      <TableHead>Auditor</TableHead>
+                      <TableHead>Assignment</TableHead>
+                      <TableHead className="text-right">Net payable</TableHead>
+                      <TableHead className="text-center">Status</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {invoices.map((invoice) => (
+                      <TableRow key={invoice.id} className="border-white/40 hover:bg-white/30">
+                        <TableCell>
+                          <div className="font-mono text-xs font-medium">{invoice.invoice_number}</div>
+                          <div className="mt-1 text-xs text-muted-foreground">{invoice.invoice_date ? new Date(invoice.invoice_date).toLocaleDateString('en-IN') : 'N/A'}</div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium">{invoice.auditor?.full_name || 'Unknown'}</div>
+                          <div className="text-xs text-muted-foreground">{invoice.auditor?.email}</div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="max-w-[200px] truncate font-medium">{invoice.assignment?.client_name}</div>
+                          <div className="max-w-[200px] truncate text-xs text-muted-foreground">{invoice.assignment?.branch_name}</div>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="font-semibold text-indigo-700">₹ {Number(invoice.net_payable).toLocaleString('en-IN')}</div>
+                          <div className="text-[10px] text-muted-foreground">TDS: ₹ {Number(invoice.tds_amount).toLocaleString('en-IN')}</div>
+                        </TableCell>
+                        <TableCell className="text-center"><StatusBadge status={invoice.payment_status} /></TableCell>
+                        <TableCell className="text-right">
+                          {invoice.payment_status !== 'paid' ? (
+                            <Button size="sm" className="bg-indigo-600 hover:bg-indigo-700" onClick={() => {
+                              setPaymentStatus(invoice.payment_status);
+                              setPaymentDialog({ open: true, invoice });
+                            }}>Update</Button>
+                          ) : (
+                            <Button size="sm" variant="outline" disabled>Settled</Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
+          )}
+        </div>
 
         {/* Advanced Payment Update Dialog */}
         <Dialog open={paymentDialog.open} onOpenChange={(open) => {

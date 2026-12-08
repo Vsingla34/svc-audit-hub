@@ -56,7 +56,7 @@ interface NavItem {
 interface DashboardLayoutProps {
   title: string;
   navItems: NavItem[];
-  activeTab: string;
+  activeTab?: string;
   children: React.ReactNode;
 }
 
@@ -89,13 +89,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <ShellContext.Provider value={update}>
       <Chrome meta={meta} scrollRef={scrollRef}>
         <Suspense fallback={<PageSkeleton />}>
-          <div key={pathname} className="animate-in fade-in duration-200">
-            {children}
-          </div>
+          <PageErrorBoundary key={pathname}>
+            <div className="animate-in fade-in duration-200">{children}</div>
+          </PageErrorBoundary>
         </Suspense>
       </Chrome>
     </ShellContext.Provider>
   );
+}
+
+class PageErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="mx-auto max-w-md rounded-2xl border border-white/50 bg-white/40 p-6 text-center shadow-lg backdrop-blur-xl">
+        <p className="text-lg font-semibold text-slate-900">This page couldn't load</p>
+        <p className="mt-2 break-words text-sm text-slate-600">{String(this.state.error?.message || 'Unexpected error')}</p>
+        <Button className="mt-4 bg-indigo-600 hover:bg-indigo-700" onClick={() => window.location.reload()}>Reload</Button>
+      </div>
+    );
+  }
 }
 
 function PageSkeleton() {
@@ -114,7 +129,7 @@ export function DashboardLayout({ title, navItems, activeTab, children }: Dashbo
   const publish = useContext(ShellContext);
 
   useLayoutEffect(() => {
-    publish?.({ title, navItems, activeTab });
+    publish?.({ title, navItems, activeTab: activeTab ?? '' });
   }, [publish, title, navItems, activeTab]);
 
   // Inside the persistent shell: just render the page content.
@@ -122,7 +137,7 @@ export function DashboardLayout({ title, navItems, activeTab, children }: Dashbo
 
   // Standalone fallback (e.g. a page rendered outside the shell).
   return (
-    <Chrome meta={{ title, navItems, activeTab }}>
+    <Chrome meta={{ title, navItems, activeTab: activeTab ?? '' }}>
       {children}
     </Chrome>
   );
