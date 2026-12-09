@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ADMIN_KEYS, fetchDeadlinesData } from '@/lib/adminQueries';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -24,9 +26,11 @@ interface Assignment {
 }
 
 export function DeadlineReminders() {
-  const [overdueAssignments, setOverdueAssignments] = useState<Assignment[]>([]);
-  const [upcomingDeadlines, setUpcomingDeadlines] = useState<Assignment[]>([]);
-  const [loading, setLoading] = useState(true);
+  const qc = useQueryClient();
+  const cached = qc.getQueryData<any>(ADMIN_KEYS.deadlines);
+  const [overdueAssignments, setOverdueAssignments] = useState<Assignment[]>(cached?.overdue ?? []);
+  const [upcomingDeadlines, setUpcomingDeadlines] = useState<Assignment[]>(cached?.upcoming ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [sendingReminders, setSendingReminders] = useState(false);
 
   useEffect(() => {
@@ -35,46 +39,10 @@ export function DeadlineReminders() {
 
   const fetchDeadlines = async () => {
     try {
-      setLoading(true);
-      const today = new Date();
-      const sevenDaysFromNow = new Date();
-      sevenDaysFromNow.setDate(today.getDate() + 7);
-
-      // Fetch allotted assignments with deadlines
-      // We explicitly join on the 'allotted_to' column to avoid ambiguity
-      const { data, error } = await supabase
-        .from('assignments')
-        .select(`
-          *,
-          auditor:profiles!allotted_to(full_name, email)
-        `)
-        .in('status', ['allotted', 'in_progress'])
-        .not('allotted_to', 'is', null)
-        .lte('deadline_date', sevenDaysFromNow.toISOString().split('T')[0])
-        .order('deadline_date', { ascending: true });
-
-      if (error) {
-        console.error('Fetch error:', error);
-        throw error;
-      }
-
-      const overdue: Assignment[] = [];
-      const upcoming: Assignment[] = [];
-
-      (data || []).forEach((assignment: Assignment) => {
-        const deadlineDate = new Date(assignment.deadline_date);
-        
-        // Logic: Past AND Not Today = Overdue
-        // Logic: Today OR Future = Upcoming (within the 7-day query limit)
-        if (isPast(deadlineDate) && !isToday(deadlineDate)) {
-          overdue.push(assignment);
-        } else {
-          upcoming.push(assignment);
-        }
-      });
-
-      setOverdueAssignments(overdue);
-      setUpcomingDeadlines(upcoming);
+      const data = await fetchDeadlinesData();
+      qc.setQueryData(ADMIN_KEYS.deadlines, data);
+      setOverdueAssignments(data.overdue as Assignment[]);
+      setUpcomingDeadlines(data.upcoming as Assignment[]);
     } catch (error: any) {
       toast.error('Failed to fetch deadlines');
     } finally {
@@ -86,9 +54,9 @@ export function DeadlineReminders() {
     setSendingReminders(true);
     try {
       const { data, error } = await supabase.functions.invoke('send-deadline-reminder');
-      
+
       if (error) throw error;
-      
+
       toast.success(data?.message || 'Deadline reminders sent successfully!');
     } catch (error: any) {
       toast.error(error.message || 'Failed to send reminders');
@@ -116,12 +84,12 @@ export function DeadlineReminders() {
   return (
     <div className="space-y-6">
       {/* Header Actions */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold">Deadline Management</h2>
+          <h2 className="text-xl font-bold sm:text-2xl">Deadline Management</h2>
           <p className="text-muted-foreground">Monitor and manage assignment deadlines</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={fetchDeadlines} disabled={loading}>
             <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -146,7 +114,7 @@ export function DeadlineReminders() {
         </CardHeader>
         <CardContent>
           {loading && overdueAssignments.length === 0 ? (
-             <div className="py-4 text-center text-muted-foreground">Loading...</div>
+            <div className="py-4 text-center text-muted-foreground">Loading...</div>
           ) : overdueAssignments.length === 0 ? (
             <p className="text-muted-foreground text-center py-4">No overdue assignments</p>
           ) : (
@@ -156,10 +124,10 @@ export function DeadlineReminders() {
                 return (
                   <div
                     key={assignment.id}
-                    className="flex items-center justify-between p-4 rounded-lg border border-destructive/30 bg-card"
+                    className="flex flex-col gap-3 rounded-xl border border-destructive/30 bg-white/50 p-4 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{assignment.client_name}</span>
                         <Badge variant="outline" className="text-xs">
                           #{assignment.assignment_number?.substring(0, 8)}
@@ -172,7 +140,7 @@ export function DeadlineReminders() {
                         Auditor: <span className="font-medium">{assignment.auditor?.full_name || 'N/A'}</span>
                       </div>
                     </div>
-                    <div className="text-right space-y-1">
+                    <div className="space-y-1 sm:text-right">
                       <Badge variant={status.variant}>{status.label}</Badge>
                       <div className="text-sm text-destructive font-medium">
                         {status.daysText}
@@ -202,7 +170,7 @@ export function DeadlineReminders() {
         </CardHeader>
         <CardContent>
           {loading && upcomingDeadlines.length === 0 ? (
-             <div className="py-4 text-center text-muted-foreground">Loading...</div>
+            <div className="py-4 text-center text-muted-foreground">Loading...</div>
           ) : upcomingDeadlines.length === 0 ? (
             <p className="text-muted-foreground text-center py-4">No upcoming deadlines</p>
           ) : (
@@ -212,10 +180,10 @@ export function DeadlineReminders() {
                 return (
                   <div
                     key={assignment.id}
-                    className="flex items-center justify-between p-4 rounded-lg border bg-card hover:bg-muted/50 transition-colors"
+                    className="flex flex-col gap-3 rounded-xl border border-white/60 bg-white/50 p-4 transition-colors hover:bg-white/70 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{assignment.client_name}</span>
                         <Badge variant="outline" className="text-xs">
                           #{assignment.assignment_number?.substring(0, 8)}
@@ -228,7 +196,7 @@ export function DeadlineReminders() {
                         Auditor: <span className="font-medium">{assignment.auditor?.full_name || 'N/A'}</span>
                       </div>
                     </div>
-                    <div className="text-right space-y-1">
+                    <div className="space-y-1 sm:text-right">
                       <Badge variant={status.variant}>{status.label}</Badge>
                       <div className="text-sm font-medium">
                         {status.daysText}

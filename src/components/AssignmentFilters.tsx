@@ -39,7 +39,7 @@ export function AssignmentFilters({
   auditTypes,
 }: AssignmentFiltersProps) {
   return (
-    <div className="bg-card p-4 rounded-lg border space-y-4">
+    <div className="space-y-4 rounded-2xl border border-white/50 bg-white/40 p-4 shadow-lg shadow-indigo-900/10 backdrop-blur-xl">
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold flex items-center gap-2">
           <Filter className="h-5 w-5" />
@@ -51,7 +51,7 @@ export function AssignmentFilters({
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-6">
         <div className="space-y-2">
           <Label htmlFor="filter-status">Status</Label>
           <Select value={filterStatus} onValueChange={(value) => onFilterChange({ status: value })}>

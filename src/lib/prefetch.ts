@@ -1,6 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
+import {
+    ADMIN_KEYS, fetchAdminAssignments, fetchPendingKyc, fetchAttendance,
+    fetchJobApplicationsData, fetchLiveReports, fetchDeadlinesData, fetchUsersDirectory,
+} from '@/lib/adminQueries';
 
 const db = supabase as unknown as SupabaseClient;
 
@@ -84,4 +88,18 @@ export function prefetchAuditorData(qc: QueryClient, userId: string) {
             return { bankData, audProfile } as { bankData: any; audProfile: any };
         },
     }));
+}
+
+/** Warm every admin page's data right after an admin signs in. */
+export function prefetchAdminData(qc: QueryClient) {
+    const warm = (key: readonly unknown[], fn: () => Promise<unknown>, staleTime = 1000 * 60 * 5) =>
+        qc.prefetchQuery({ queryKey: [...key], queryFn: fn, staleTime }).catch(() => { });
+    warm(ADMIN_KEYS.assignments, fetchAdminAssignments);
+    warm(ADMIN_KEYS.pendingKyc, fetchPendingKyc, 1000 * 30);
+    warm(ADMIN_KEYS.attendance('pending_approval'), () => fetchAttendance('pending_approval'), 1000 * 30);
+    warm(ADMIN_KEYS.users, fetchUsersDirectory);
+    // These three pages keep their own copy in state and read the cache once on open.
+    warm(ADMIN_KEYS.jobApps, fetchJobApplicationsData, 1000 * 30);
+    warm(ADMIN_KEYS.liveReports, fetchLiveReports, 1000 * 30);
+    warm(ADMIN_KEYS.deadlines, fetchDeadlinesData, 1000 * 30);
 }

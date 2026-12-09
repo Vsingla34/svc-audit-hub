@@ -22,8 +22,14 @@ const db = supabase as unknown as SupabaseClient;
 
 const GLASS = 'rounded-2xl border border-white/50 bg-white/30 shadow-lg shadow-indigo-900/10 backdrop-blur-xl';
 
-export default function PaymentsDashboard() {
+/**
+ * mode="auditor": the signed-in person's own invoices and earnings (admins too).
+ * mode="admin":   platform-wide finance, admin only (route /admin/finance).
+ */
+export default function PaymentsDashboard({ mode }: { mode?: 'admin' | 'auditor' }) {
   const { user, userRole } = useAuth();
+  const roleIsAdmin = ['admin', 'super_admin'].includes(String(userRole).toLowerCase());
+  const view: 'admin' | 'auditor' = mode ?? (roleIsAdmin ? 'admin' : 'auditor');
   // Dialog States
   const [paymentDialog, setPaymentDialog] = useState<{ open: boolean; invoice: any }>({ open: false, invoice: null });
   const [paymentStatus, setPaymentStatus] = useState<string>('');
@@ -31,7 +37,7 @@ export default function PaymentsDashboard() {
   const [paymentRemarks, setPaymentRemarks] = useState('');
 
   const invoiceQuery = useQuery({
-    queryKey: ['payments', user?.id, userRole],
+    queryKey: ['payments', user?.id, view],
     queryFn: async () => {
       let invoicesQuery = supabase
         .from('invoices')
@@ -42,7 +48,7 @@ export default function PaymentsDashboard() {
         `)
         .order('created_at', { ascending: false });
 
-      if (userRole === 'auditor') {
+      if (view === 'auditor') {
         invoicesQuery = invoicesQuery.eq('auditor_id', user?.id);
       }
 
@@ -56,7 +62,7 @@ export default function PaymentsDashboard() {
       const stats = { total, pending, paid, totalAmount };
       let assignments: any[] = [];
 
-      if (userRole === 'auditor') {
+      if (view === 'auditor') {
         // Every confirmed/completed seat this auditor holds, on completed assignments.
         const { data: seats, error: seatsError } = await db
           .from('assignment_resources')
@@ -206,7 +212,7 @@ export default function PaymentsDashboard() {
     }
   };
 
-  const navItems = userRole === 'admin' ? adminNavItems : auditorNavItems;
+  const navItems = view === 'admin' ? adminNavItems : auditorNavItems;
 
   if (loading) {
     return (
@@ -221,7 +227,7 @@ export default function PaymentsDashboard() {
   // ==========================================
   // AUDITOR VIEW
   // ==========================================
-  if (userRole === 'auditor') {
+  if (view === 'auditor') {
     const inr = (n: number) => `₹ ${Number(n || 0).toLocaleString('en-IN')}`;
     const fdate = (d?: string) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
     const tiles = [
@@ -231,17 +237,12 @@ export default function PaymentsDashboard() {
     ];
     return (
       <DashboardLayout title="My Earnings" navItems={navItems} activeTab="payments">
-        <div className="relative isolate mx-auto w-full max-w-[1600px] min-w-0 space-y-6 py-1">
-          <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-            <div className="absolute -left-16 top-10 h-80 w-80 rounded-full bg-indigo-500/60 blur-3xl" />
-            <div className="absolute right-0 top-1/3 h-96 w-96 rounded-full bg-sky-400/60 blur-3xl" />
-            <div className="absolute bottom-10 left-1/4 h-80 w-80 rounded-full bg-fuchsia-400/40 blur-3xl" />
-          </div>
+        <div className="mx-auto w-full max-w-[1600px] min-w-0 space-y-6">
 
           {/* Stats */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
             {tiles.map((t) => (
-              <div key={t.label} className={`${GLASS} p-4 ${t.span}`}>
+              <div key={t.label} className={`${GLASS} flex h-full min-w-0 flex-col justify-center p-5 ${t.span}`}>
                 <p className="text-sm text-slate-600">{t.label}</p>
                 <p className="mt-1 break-words text-2xl font-semibold text-slate-900">{t.value}</p>
               </div>
@@ -249,7 +250,7 @@ export default function PaymentsDashboard() {
           </div>
 
           {/* Available for invoicing */}
-          <div className="space-y-3">
+          <div className="space-y-4">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">Available for invoicing</h2>
               <p className="text-sm text-slate-600">Completed assignments that are ready to be billed.</p>
@@ -292,7 +293,7 @@ export default function PaymentsDashboard() {
                 })}
               </div>
             ) : (
-              <div className={`${GLASS} border-dashed p-8 text-center`}>
+              <div className={`${GLASS} border-dashed px-6 py-10 text-center`}>
                 <h3 className="text-lg font-medium text-slate-900">All caught up!</h3>
                 <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">
                   You have no pending assignments to invoice. Complete more audits to generate new invoices.
@@ -302,15 +303,15 @@ export default function PaymentsDashboard() {
           </div>
 
           {/* Invoice history */}
-          <div className="space-y-3">
+          <div className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900">Invoice history</h2>
 
             {invoices.length === 0 ? (
-              <div className={`${GLASS} p-8 text-center text-sm text-slate-600`}>No invoices generated yet.</div>
+              <div className={`${GLASS} px-6 py-10 text-center text-sm text-slate-600`}>No invoices generated yet.</div>
             ) : (
               <>
                 {/* Phones: one card per invoice */}
-                <div className="grid gap-3 md:hidden">
+                <div className="grid gap-4 md:hidden">
                   {invoices.map((invoice) => (
                     <article key={invoice.id} className={`${GLASS} min-w-0 p-4`}>
                       <div className="flex items-start justify-between gap-3">
@@ -382,40 +383,35 @@ export default function PaymentsDashboard() {
   // ==========================================
   return (
     <DashboardLayout title="Platform Finance" navItems={navItems} activeTab="payments">
-      <div className="relative isolate mx-auto w-full max-w-[1600px] min-w-0 space-y-5 py-1">
-        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-          <div className="absolute -left-16 top-10 h-80 w-80 rounded-full bg-indigo-500/60 blur-3xl" />
-          <div className="absolute right-0 top-1/3 h-96 w-96 rounded-full bg-sky-400/60 blur-3xl" />
-          <div className="absolute bottom-10 left-1/4 h-80 w-80 rounded-full bg-fuchsia-400/40 blur-3xl" />
-        </div>
+      <div className="mx-auto w-full max-w-[1600px] min-w-0 space-y-6">
 
         {/* Stats: 2 per row on phones, 4 across on desktop */}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {[
             { label: 'Total invoices', value: String(stats.total) },
             { label: 'Pending payouts', value: String(stats.pending) },
             { label: 'Settled payouts', value: String(stats.paid) },
             { label: 'Total value (net)', value: `₹ ${Number(stats.totalAmount).toLocaleString('en-IN')}`, accent: true },
           ].map((t) => (
-            <div key={t.label} className={`min-w-0 p-4 ${t.accent ? 'rounded-2xl border border-indigo-300/50 bg-indigo-600/85 text-white shadow-lg shadow-indigo-900/20 backdrop-blur-xl' : GLASS}`}>
+            <div key={t.label} className={`flex h-full min-w-0 flex-col justify-center p-5 ${t.accent ? 'rounded-2xl border border-indigo-300/50 bg-indigo-600/85 text-white shadow-lg shadow-indigo-900/20 backdrop-blur-xl' : GLASS}`}>
               <p className={`text-sm ${t.accent ? 'text-indigo-100' : 'text-slate-600'}`}>{t.label}</p>
               <p className="mt-1 break-words text-xl font-semibold sm:text-2xl">{t.value}</p>
             </div>
           ))}
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Invoice management</h2>
             <p className="text-sm text-slate-600">Review and process payments for completed assignments.</p>
           </div>
 
           {invoices.length === 0 ? (
-            <div className={`${GLASS} p-8 text-center text-sm text-slate-600`}>No invoices found.</div>
+            <div className={`${GLASS} px-6 py-10 text-center text-sm text-slate-600`}>No invoices found.</div>
           ) : (
             <>
               {/* Phones and small tablets: cards */}
-              <div className="grid gap-3 lg:hidden">
+              <div className="grid gap-4 lg:hidden">
                 {invoices.map((invoice) => (
                   <article key={invoice.id} className={`${GLASS} min-w-0 p-4`}>
                     <div className="flex items-start justify-between gap-3">

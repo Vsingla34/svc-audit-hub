@@ -7,7 +7,7 @@ import { DashboardAnalytics } from '@/components/DashboardAnalytics';
 import { toast } from 'sonner';
 
 export default function AdminOverviewPage() {
-  
+
   // 1. React Query caches the data automatically
   const { data: assignments = [], isLoading } = useQuery({
     queryKey: ['admin-assignments-all'],
@@ -24,7 +24,7 @@ export default function AdminOverviewPage() {
       return data || [];
     },
     // Data stays fresh for 5 minutes before fetching in background again
-    staleTime: 1000 * 60 * 5, 
+    staleTime: 1000 * 60 * 5,
   });
 
   // 2. useMemo ensures we only calculate these stats when 'assignments' actually changes
@@ -36,21 +36,21 @@ export default function AdminOverviewPage() {
   }), [assignments]);
 
   if (isLoading) {
-     return (
-       <DashboardLayout title="Admin Dashboard Overview" navItems={adminNavItems} activeTab="overview">
-          <div className="flex items-center justify-center h-64 text-muted-foreground animate-pulse">
-            Loading overview data...
-          </div>
-       </DashboardLayout>
-     );
+    return (
+      <DashboardLayout title="Admin Dashboard Overview" navItems={adminNavItems} activeTab="overview">
+        <div className="flex items-center justify-center h-64 text-muted-foreground animate-pulse">
+          Loading overview data...
+        </div>
+      </DashboardLayout>
+    );
   }
 
   return (
     <DashboardLayout title="Admin Dashboard Overview" navItems={adminNavItems} activeTab="overview">
-      <div className="space-y-6 max-w-7xl mx-auto py-6">
-        
+      <div className="mx-auto w-full min-w-0 max-w-[1600px] space-y-6">
+
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-3xl">{stats.total}</CardTitle>

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { fetchUsersDirectory } from '@/lib/adminQueries';
 import { supabase } from '@/integrations/supabase/client';
 import { SignedDocLink, SignedAvatar } from '@/components/SignedDocLink';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -62,71 +63,7 @@ export function UserRoleManagement() {
 
   const { data: allUsers = [], isLoading } = useQuery({
     queryKey: ['admin-users-directory'],
-    queryFn: async () => {
-      const [profilesRes, audProfilesRes, rolesRes] = await Promise.all([
-        supabase.from('profiles').select('*'),
-        supabase.from('auditor_profiles').select('*'),
-        supabase.from('user_roles').select('*')
-      ]);
-
-      if (profilesRes.error) throw profilesRes.error;
-
-      const profiles = profilesRes.data || [];
-      const auditorProfiles = audProfilesRes.data || [];
-      const userRoles = rolesRes.data || [];
-
-      const mappedUsers = profiles.map(profile => {
-        const roleRecord = userRoles.find(r => r.user_id === profile.id);
-        const audRecord = auditorProfiles.find(a => a.user_id === profile.id);
-
-        const isProfileApproved = audRecord?.profile_status === 'approved';
-        const isBankApproved = audRecord?.bank_status === 'approved';
-
-        let category = 'unverified';
-        if (isProfileApproved && isBankApproved) category = 'fully_verified';
-        else if (isProfileApproved && !isBankApproved) category = 'profile_verified';
-
-        let profileData = {
-          profile_photo_url: audRecord?.profile_photo_url || null,
-          rating: audRecord?.rating || 0,
-          profile_status: audRecord?.profile_status || 'unverified',
-          bank_status: audRecord?.bank_status || 'unverified',
-          base_city: audRecord?.base_city || null,
-          base_state: audRecord?.base_state || null,
-          address: audRecord?.address || null,
-          willing_to_travel_radius: audRecord?.willing_to_travel_radius || null,
-          preferred_states: audRecord?.preferred_states || [],
-          preferred_cities: audRecord?.preferred_cities || [],
-          experience_years: audRecord?.experience_years || 0,
-          gst_number: audRecord?.gst_number || null,
-          core_competency: audRecord?.core_competency || null,
-          qualifications: audRecord?.qualifications || [],
-          competencies: audRecord?.competencies || [],
-          has_manpower: audRecord?.has_manpower || false,
-          manpower_count: audRecord?.manpower_count || 0,
-          resume_url: audRecord?.resume_url || null,
-          pending_bank_data: audRecord?.pending_bank_data || null
-        };
-
-        if (audRecord?.profile_status === 'pending' && audRecord?.pending_profile_data) {
-          if (Object.keys(audRecord.pending_profile_data).length > 0) {
-            profileData = { ...profileData, ...audRecord.pending_profile_data };
-          }
-        }
-
-        return {
-          id: profile.id,
-          full_name: profile.full_name,
-          email: profile.email,
-          phone: profile.phone,
-          category,
-          role: roleRecord?.role || 'auditor',
-          ...profileData
-        };
-      });
-
-      return mappedUsers.filter(u => u.role !== 'admin' && u.role !== 'super_admin');
-    },
+    queryFn: fetchUsersDirectory,
     staleTime: 1000 * 60 * 5,
   });
 
@@ -289,12 +226,12 @@ export function UserRoleManagement() {
   return (
     <>
       {selectedUserIds.size > 0 && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-5 fade-in duration-300 flex items-center gap-4 bg-white/95 backdrop-blur-md px-6 py-4 rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-gray-200">
-          <div className="flex items-center gap-2 border-r border-gray-200 pr-4">
+        <div className="fixed bottom-4 left-1/2 z-50 flex w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-white/60 bg-white/80 px-3 py-2.5 shadow-[0_8px_30px_rgb(0,0,0,0.12)] backdrop-blur-xl animate-in slide-in-from-bottom-5 fade-in duration-300 sm:gap-4 sm:px-6 sm:py-4">
+          <div className="flex items-center gap-2 border-r border-gray-200 pr-3 sm:pr-4">
             <Badge className="bg-[#4338CA] text-white hover:bg-[#4338CA] text-sm px-2.5">{selectedUserIds.size}</Badge>
             <span className="font-semibold text-sm text-gray-700">Selected</span>
           </div>
-          <Button onClick={() => setEmailDialogOpen(true)} className="bg-[#4338CA] hover:bg-[#4338CA]/90 text-white shadow-sm rounded-full px-6">
+          <Button onClick={() => setEmailDialogOpen(true)} className="rounded-full bg-[#4338CA] px-4 text-white shadow-sm hover:bg-[#4338CA]/90 sm:px-6">
             <Mail className="h-4 w-4 mr-2" /> Compose Email
           </Button>
           <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground hover:bg-gray-100 h-8 w-8 p-0 ml-1" onClick={() => setSelectedUserIds(new Set())} title="Clear Selection">
@@ -304,7 +241,7 @@ export function UserRoleManagement() {
       )}
 
       <Tabs defaultValue="all" onValueChange={setActiveTab} className="mb-6">
-        <TabsList className="grid w-full sm:max-w-[700px] grid-cols-4 h-12 shadow-sm">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 shadow-sm sm:max-w-[700px] sm:grid-cols-4">
           <TabsTrigger value="all" className="text-sm font-medium">All Auditors</TabsTrigger>
           <TabsTrigger value="fully_verified" className="text-sm font-medium">Fully Verified</TabsTrigger>
           <TabsTrigger value="profile_verified" className="text-sm font-medium">Profile Verified</TabsTrigger>

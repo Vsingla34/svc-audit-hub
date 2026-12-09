@@ -3,11 +3,37 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
-  ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
-      <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
-    </div>
-  ),
+  ({ className, ...props }, ref) => {
+    const inner = React.useRef<HTMLTableElement | null>(null);
+
+    // Copy each column heading onto its cells so the mobile "stacked" layout can label them.
+    React.useLayoutEffect(() => {
+      const table = inner.current;
+      if (!table) return;
+      const heads = Array.from(table.querySelectorAll("thead th")).map((th) => (th.textContent || "").trim());
+      table.querySelectorAll("tbody tr").forEach((tr) => {
+        Array.from(tr.children).forEach((cell, i) => {
+          const td = cell as HTMLTableCellElement;
+          const label = td.colSpan > 1 ? "" : heads[i] || "";
+          if (td.dataset.label !== label) td.dataset.label = label;
+        });
+      });
+    });
+
+    return (
+      <div className="relative w-full overflow-auto">
+        <table
+          ref={(node) => {
+            inner.current = node;
+            if (typeof ref === "function") ref(node);
+            else if (ref) (ref as React.MutableRefObject<HTMLTableElement | null>).current = node;
+          }}
+          className={cn("stack-table w-full caption-bottom text-sm", className)}
+          {...props}
+        />
+      </div>
+    );
+  },
 );
 Table.displayName = "Table";
 

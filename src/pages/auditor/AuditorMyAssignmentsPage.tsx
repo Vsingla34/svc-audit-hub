@@ -600,7 +600,7 @@ export default function MyAssignments() {
                   </CardContent>
                </Card>
             ) : currentTab === 'live' ? (
-               <div className="grid gap-4">
+               <div key={currentTab} className="stagger-children grid gap-4">
                   {liveAssignments.map((job) =>
                      job.allotted_to === user?.id ? (
                         <LiveAssignmentCard key={job.id} assignment={job} user={user} onUpdate={handleRefetch} />
@@ -610,7 +610,7 @@ export default function MyAssignments() {
                   )}
                </div>
             ) : (
-               <div className="grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
+               <div key={currentTab} className="stagger-children grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
                   {(currentTab === 'upcoming' ? upcomingAssignments : pastCompletedAssignments).map((job: any) => (
                      <AssignmentCard
                         key={job.id}

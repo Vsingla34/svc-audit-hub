@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/reac
 import { BrowserRouter, Routes, Route, Navigate, useLocation, Outlet } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { AppShell } from "./components/DashboardLayout";
-import { prefetchAuditorData } from "./lib/prefetch";
+import { prefetchAuditorData, prefetchAdminData } from "./lib/prefetch";
 
 // 🔥 Added the import for the Push Notifications hook
 import { usePushNotifications } from "./hooks/usePushNotifications";
@@ -107,6 +107,8 @@ const ProtectedRoute = ({
 
   if (loading) return null;
   if (!user) return <Navigate to="/auth" state={{ from: location }} replace />;
+  // Wait for the role to resolve; guessing "auditor" here bounced admins away.
+  if (!userRole) return null;
 
   const currentRole = (userRole || "auditor").toLowerCase();
 
@@ -153,9 +155,8 @@ const ProtectedShell = () => {
   // Pre-load every auditor page's data as soon as we know who is signed in.
   useEffect(() => {
     if (!user || !userRole) return;
-    const role = userRole.toLowerCase();
-    if (role === 'admin' || role === 'super_admin') return;
     prefetchAuditorData(queryClient, user.id);
+    if (['admin', 'super_admin'].includes(userRole.toLowerCase())) prefetchAdminData(queryClient);
   }, [user?.id, userRole, queryClient]);
 
   if (loading) return <GlobalLoader />;
@@ -202,7 +203,8 @@ function App() {
                   <Route path="/profile-setup" element={<ProtectedRoute><AuditorProfileSetup /></ProtectedRoute>} />
                   <Route path="/profile-edit" element={<ProtectedRoute><ProfileEdit /></ProtectedRoute>} />
                   <Route path="/bank-kyc" element={<ProtectedRoute><BankKycDetails /></ProtectedRoute>} />
-                  <Route path="/payments" element={<ProtectedRoute><PaymentsDashboard /></ProtectedRoute>} />
+                  <Route path="/payments" element={<ProtectedRoute><PaymentsDashboard mode="auditor" /></ProtectedRoute>} />
+                  <Route path="/admin/finance" element={<ProtectedRoute requiredRole="admin"><PaymentsDashboard mode="admin" /></ProtectedRoute>} />
                   <Route path="/map" element={<ProtectedRoute><MapView /></ProtectedRoute>} />
                   <Route path="/assignment/:id" element={<ProtectedRoute><AssignmentDetail /></ProtectedRoute>} />
                 </Route>

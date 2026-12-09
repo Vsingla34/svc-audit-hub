@@ -65,16 +65,20 @@ export function GlassTabs<K extends string>({
     onChange: (k: K) => void;
 }) {
     return (
-        <div className="flex gap-2 overflow-x-auto rounded-2xl border border-white/70 bg-white/45 p-1.5 shadow-sm backdrop-blur-xl">
+        // Equal-width columns that always fit the screen: no sideways scrolling.
+        <div
+            className="grid w-full gap-1.5 rounded-2xl border border-white/70 bg-white/45 p-1.5 shadow-sm backdrop-blur-xl"
+            style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+        >
             {tabs.map(({ key, label, count }) => (
                 <button
                     key={key}
                     onClick={() => onChange(key)}
-                    className={`flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all sm:text-base ${value === key ? 'bg-white/80 text-indigo-700 shadow-md ring-1 ring-white' : 'text-slate-600 hover:bg-white/40'
+                    className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-xs font-medium leading-tight transition-all sm:flex-row sm:gap-2 sm:px-3 sm:text-base ${value === key ? 'bg-white/80 text-indigo-700 shadow-md ring-1 ring-white' : 'text-slate-600 hover:bg-white/40'
                         }`}
                 >
-                    {label}
-                    <span className={`rounded-full px-2 py-0.5 text-xs ${value === key ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>
+                    <span className="min-w-0 break-words text-center">{label}</span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${value === key ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>
                         {count}
                     </span>
                 </button>

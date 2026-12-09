@@ -96,7 +96,7 @@ export function AssignmentCard({
   };
 
   return (
-    <article className="group relative flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-white/60 bg-white/55 shadow-[0_8px_32px_rgba(67,56,202,0.12)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/70 hover:shadow-[0_12px_40px_rgba(67,56,202,0.2)]">
+    <article className="lift group relative flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-white/60 bg-white/55 shadow-[0_8px_32px_rgba(67,56,202,0.12)] backdrop-blur-md sm:backdrop-blur-xl hover:bg-white/70">
       <div className={`h-1.5 w-full ${accent} opacity-90`} />
 
       <div className="flex flex-1 flex-col p-4">

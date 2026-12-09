@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { SignedDocLink } from '@/components/SignedDocLink';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { ADMIN_KEYS, fetchJobApplicationsData, fetchPendingKyc } from '@/lib/adminQueries';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -21,9 +22,11 @@ const db = supabase as unknown as SupabaseClient;
 
 export default function AdminApplicationsPage() {
   const queryClient = useQueryClient();
-  const [applications, setApplications] = useState<any[]>([]);
-  const [auditorDetails, setAuditorDetails] = useState<Record<string, any>>({});
-  const [loading, setLoading] = useState(true);
+  // Seed from the cache (filled right after sign-in) so the page opens instantly.
+  const cachedApps = queryClient.getQueryData<any>(ADMIN_KEYS.jobApps);
+  const [applications, setApplications] = useState<any[]>(cachedApps?.applications ?? []);
+  const [auditorDetails, setAuditorDetails] = useState<Record<string, any>>(cachedApps?.auditorDetails ?? {});
+  const [loading, setLoading] = useState(!cachedApps);
 
   // Dialog States
   const [appDetailOpen, setAppDetailOpen] = useState(false);
@@ -44,39 +47,11 @@ export default function AdminApplicationsPage() {
   }, []);
 
   const fetchJobApplications = async () => {
-    setLoading(true);
     try {
-      const { data: apps, error } = await supabase
-        .from('applications')
-        .select(`*, interest_reason, assignment:assignments(id, client_name, branch_name, city, state, assignment_number, audit_type, status, applicant_count), auditor:profiles(full_name, email, id, phone)`)
-        .order('applied_at', { ascending: false });
-
-      if (error) throw error;
-
-      if (apps) {
-        const normalizedApps = apps.map(app => ({
-          ...app,
-          assignment: Array.isArray(app.assignment) ? app.assignment[0] : (app.assignment || {}),
-          auditor: Array.isArray(app.auditor) ? app.auditor[0] : (app.auditor || {})
-        })).filter(app =>
-          ['open', 'allotted'].includes(app.assignment.status) &&
-          (app.assignment.status === 'allotted' || app.status === 'pending')
-        );
-
-        setApplications(normalizedApps);
-
-        if (normalizedApps.length > 0) {
-          const auditorIds = normalizedApps.map(app => app.auditor_id);
-          const { data: profilesData } = await supabase
-            .from('auditor_profiles')
-            .select('*')
-            .in('user_id', auditorIds);
-
-          const detailsMap: Record<string, any> = {};
-          profilesData?.forEach(profile => { detailsMap[profile.user_id] = profile; });
-          setAuditorDetails(detailsMap);
-        }
-      }
+      const data = await fetchJobApplicationsData();
+      queryClient.setQueryData(ADMIN_KEYS.jobApps, data);
+      setApplications(data.applications);
+      setAuditorDetails(data.auditorDetails);
     } catch (error: any) {
       toast.error("Error loading applications data: " + error.message);
     } finally {
@@ -85,21 +60,8 @@ export default function AdminApplicationsPage() {
   };
 
   const { data: pendingKyc = [], isLoading: kycLoading } = useQuery({
-    queryKey: ['pending-kyc-applications'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('auditor_profiles')
-        .select(`*, profiles(full_name, email, phone)`)
-        .or('profile_status.eq.pending,bank_status.eq.pending')
-        .order('updated_at', { ascending: false });
-
-      if (error) throw error;
-
-      return (data || []).map(kyc => ({
-        ...kyc,
-        profiles: Array.isArray(kyc.profiles) ? kyc.profiles[0] : (kyc.profiles || {})
-      }));
-    }
+    queryKey: [...ADMIN_KEYS.pendingKyc],
+    queryFn: fetchPendingKyc,
   });
 
   const pendingProfiles = pendingKyc.filter((k: any) => k.profile_status === 'pending');
@@ -367,42 +329,42 @@ export default function AdminApplicationsPage() {
   const renderBankDetails = () => {
     if (!bankDetails) {
       return (
-        <div className="text-amber-600 bg-amber-50 p-4 rounded-xl border border-amber-200 flex items-center gap-2 mt-4">
+        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-700">
           <ShieldAlert className="h-5 w-5" /> This user has not submitted their Bank & Identity details yet.
         </div>
       );
     }
     return (
-      <div className="space-y-4 mt-6 animate-in fade-in duration-300">
-        <h3 className="text-lg font-bold flex items-center gap-2 border-b pb-2">
-          <Landmark className="h-5 w-5 text-[#4338CA]" /> Bank & Identity Verification
+      <div className="animate-in fade-in space-y-4 duration-300">
+        <h3 className="flex items-center gap-2 border-b border-slate-200 pb-2 text-lg font-bold text-slate-900">
+          <Landmark className="h-5 w-5 text-indigo-600" /> Bank & Identity Verification
         </h3>
 
-        <div className="grid grid-cols-2 gap-4 text-sm bg-muted/10 p-4 rounded-xl border">
-          <div><span className="text-muted-foreground block mb-1">Bank Account Number</span> <span className="font-medium">{bankDetails.bank_account_no || 'N/A'}</span></div>
-          <div><span className="text-muted-foreground block mb-1">IFSC Code</span> <span className="font-medium uppercase">{bankDetails.ifsc_code || 'N/A'}</span></div>
-          <div><span className="text-muted-foreground block mb-1">PAN Number</span> <span className="font-medium uppercase">{bankDetails.pan_number || 'N/A'}</span></div>
-          <div><span className="text-muted-foreground block mb-1">Aadhaar Number</span> <span className="font-medium">{bankDetails.aadhaar_number || 'N/A'}</span></div>
+        <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-sm text-white sm:grid-cols-2">
+          <div><span className="mb-1 block text-slate-400">Bank Account Number</span> <span className="break-all font-medium">{bankDetails.bank_account_no || 'N/A'}</span></div>
+          <div><span className="mb-1 block text-slate-400">IFSC Code</span> <span className="break-all font-medium uppercase">{bankDetails.ifsc_code || 'N/A'}</span></div>
+          <div><span className="mb-1 block text-slate-400">PAN Number</span> <span className="break-all font-medium uppercase">{bankDetails.pan_number || 'N/A'}</span></div>
+          <div><span className="mb-1 block text-slate-400">Aadhaar Number</span> <span className="break-all font-medium">{bankDetails.aadhaar_number || 'N/A'}</span></div>
         </div>
 
         <div>
-          <h4 className="font-semibold mb-3">Uploaded Documents</h4>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-            <div className="border rounded-lg p-3 flex flex-col items-center justify-center text-center bg-white shadow-sm">
-              <span className="text-sm font-semibold mb-2">PAN Card</span>
-              {<SignedDocLink path={bankDetails.pan_card_url} label="View Document" />}
+          <h4 className="mb-3 font-semibold text-slate-900">Uploaded Documents</h4>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="flex min-w-0 flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-900 p-3 text-center">
+              <span className="mb-2 text-sm font-semibold text-white">PAN Card</span>
+              {<SignedDocLink path={bankDetails.pan_card_url} label="View Document" className="flex w-fit items-center gap-1 text-sm font-medium text-indigo-300 hover:underline" />}
             </div>
-            <div className="border rounded-lg p-3 flex flex-col items-center justify-center text-center bg-white shadow-sm">
-              <span className="text-sm font-semibold mb-2">Aadhaar Front</span>
-              {<SignedDocLink path={bankDetails.aadhaar_front_url} label="View Document" />}
+            <div className="flex min-w-0 flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-900 p-3 text-center">
+              <span className="mb-2 text-sm font-semibold text-white">Aadhaar Front</span>
+              {<SignedDocLink path={bankDetails.aadhaar_front_url} label="View Document" className="flex w-fit items-center gap-1 text-sm font-medium text-indigo-300 hover:underline" />}
             </div>
-            <div className="border rounded-lg p-3 flex flex-col items-center justify-center text-center bg-white shadow-sm">
-              <span className="text-sm font-semibold mb-2">Aadhaar Back</span>
-              {<SignedDocLink path={bankDetails.aadhaar_back_url} label="View Document" />}
+            <div className="flex min-w-0 flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-900 p-3 text-center">
+              <span className="mb-2 text-sm font-semibold text-white">Aadhaar Back</span>
+              {<SignedDocLink path={bankDetails.aadhaar_back_url} label="View Document" className="flex w-fit items-center gap-1 text-sm font-medium text-indigo-300 hover:underline" />}
             </div>
-            <div className="border rounded-lg p-3 flex flex-col items-center justify-center text-center bg-white shadow-sm">
-              <span className="text-sm font-semibold mb-2">Cancelled Cheque</span>
-              {<SignedDocLink path={bankDetails.cancelled_cheque_url} label="View Document" />}
+            <div className="flex min-w-0 flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-900 p-3 text-center">
+              <span className="mb-2 text-sm font-semibold text-white">Cancelled Cheque</span>
+              {<SignedDocLink path={bankDetails.cancelled_cheque_url} label="View Document" className="flex w-fit items-center gap-1 text-sm font-medium text-indigo-300 hover:underline" />}
             </div>
           </div>
         </div>
@@ -418,12 +380,12 @@ export default function AdminApplicationsPage() {
 
   return (
     <DashboardLayout title="Applications & KYC" navItems={adminNavItems} activeTab="applications">
-      <div className="space-y-10 max-w-7xl mx-auto py-6">
+      <div className="mx-auto w-full min-w-0 max-w-[1600px] space-y-8">
 
         {/* --- SECTION 1: PENDING JOB APPLICATIONS & REALLOCATIONS --- */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold tracking-tight">Assignment Applications</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-bold tracking-tight sm:text-2xl">Assignment Applications</h2>
             <Badge variant="secondary" className="text-base">{applications.length} pending</Badge>
           </div>
 
@@ -435,12 +397,12 @@ export default function AdminApplicationsPage() {
                 const isAllotted = group.assignment?.status === 'allotted';
 
                 return (
-                  <Card key={assignmentId} className={`border-l-4 shadow-sm overflow-hidden ${isAllotted ? 'border-l-green-500' : 'border-l-[#4338CA]'}`}>
+                  <Card key={assignmentId} className={`overflow-hidden border-l-4 ${isAllotted ? 'border-l-green-500' : 'border-l-[#4338CA]'}`}>
                     <CardHeader className="bg-muted/10 pb-3 border-b">
                       <div className="flex flex-col md:flex-row justify-between md:items-start gap-4">
                         <div>
                           <CardTitle className="text-lg">{group.assignment?.client_name || 'Unknown Client'} - {group.assignment?.branch_name || 'N/A'}</CardTitle>
-                          <CardDescription className="flex items-center gap-2 mt-1">
+                          <CardDescription className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                             <MapPin className="h-3 w-3" /> {group.assignment?.city || 'Unknown'}, {group.assignment?.state || 'Unknown'}
                             <span className="text-muted-foreground/30">•</span>
                             <span>{group.assignment?.audit_type || 'Audit'}</span>
@@ -450,7 +412,7 @@ export default function AdminApplicationsPage() {
                             </Badge>
                           </CardDescription>
                         </div>
-                        <div className="flex flex-col items-end gap-2">
+                        <div className="flex flex-col items-start gap-2 md:items-end">
                           <Badge variant="outline" className="bg-background">{group.applicants.length} / 5 Applicants</Badge>
                           {!isAllotted && (
                             <Button size="sm" variant="destructive" className="h-8" onClick={() => handleRejectAllAndReopen(assignmentId)}>
@@ -473,9 +435,9 @@ export default function AdminApplicationsPage() {
                           const details = auditorDetails[allottedApp.auditor_id] || {};
 
                           return (
-                            <div className="p-6">
+                            <div className="p-4 sm:p-6">
                               <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">Currently Allotted To</h4>
-                              <div className="flex flex-col sm:flex-row items-center justify-between bg-white border rounded-xl p-4 shadow-sm">
+                              <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-white/60 bg-white/50 p-4 sm:flex-row sm:items-center">
                                 <div className="flex items-center gap-4">
                                   <Avatar className="h-12 w-12 border">
                                     <AvatarFallback className="bg-primary/10 text-primary font-bold">
@@ -630,85 +592,87 @@ export default function AdminApplicationsPage() {
 
       {/* JOB Application Detail Dialog */}
       <Dialog open={appDetailOpen} onOpenChange={setAppDetailOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="text-2xl">Application Review</DialogTitle>
-            <DialogDescription>Detailed analysis of applicant profile</DialogDescription>
+        <DialogContent className="flex max-w-3xl flex-col gap-0 overflow-hidden border-slate-200 bg-white p-0 backdrop-blur-none sm:p-0">
+          <DialogHeader className="shrink-0 border-b border-slate-200 bg-white px-5 py-4 pr-12 text-left sm:px-6">
+            <DialogTitle className="text-xl text-slate-900 sm:text-2xl">Application Review</DialogTitle>
+            <DialogDescription className="text-slate-500">Detailed analysis of applicant profile</DialogDescription>
           </DialogHeader>
 
           {viewingApplication && auditorDetails[viewingApplication.auditor_id] ? (
-            <div className="space-y-6 py-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-muted/10 p-4 rounded-xl border">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <Avatar className="h-14 w-14 border-2 border-primary/20">
-                      <AvatarImage src={applicantPhotoUrl || ''} className="object-cover" />
-                      <AvatarFallback className="bg-primary/10 text-primary font-bold text-xl">
-                        {viewingApplication.auditor?.full_name?.charAt(0) || 'U'}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div>
-                      <h3 className="font-bold text-lg">{viewingApplication.auditor?.full_name || 'Unknown Auditor'}</h3>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <MapPin className="h-3 w-3" />
-                        {auditorDetails[viewingApplication.auditor_id].base_city || 'Unknown'}, {auditorDetails[viewingApplication.auditor_id].base_state || 'Unknown'}
+            <>
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-white px-5 py-5 sm:px-6">
+                <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-slate-100 sm:grid-cols-2 sm:gap-6">
+                  <div className="min-w-0 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <Avatar className="h-14 w-14 shrink-0 border-2 border-slate-600">
+                        <AvatarImage src={applicantPhotoUrl || ''} className="object-cover" />
+                        <AvatarFallback className="bg-slate-700 text-xl font-bold text-white">
+                          {viewingApplication.auditor?.full_name?.charAt(0) || 'U'}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0">
+                        <h3 className="break-words text-lg font-bold leading-tight text-white">{viewingApplication.auditor?.full_name || 'Unknown Auditor'}</h3>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-sm text-slate-400">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span className="min-w-0 break-words">
+                            {auditorDetails[viewingApplication.auditor_id].base_city || 'Unknown'}, {auditorDetails[viewingApplication.auditor_id].base_state || 'Unknown'}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="space-y-1 pt-2">
-                    <div className="flex items-center gap-2 text-sm"><Mail className="h-4 w-4 text-muted-foreground" /> {viewingApplication.auditor?.email || 'N/A'}</div>
-                    <div className="flex items-center gap-2 text-sm"><Phone className="h-4 w-4 text-muted-foreground" /> {viewingApplication.auditor?.phone || 'N/A'}</div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-background p-3 rounded-lg border">
-                    <div className="text-xs text-muted-foreground uppercase font-bold">Experience</div>
-                    <div className="text-lg font-semibold">{auditorDetails[viewingApplication.auditor_id].experience_years || 0} Years</div>
-                  </div>
-                  <div className="bg-background p-3 rounded-lg border">
-                    <div className="text-xs text-muted-foreground uppercase font-bold">Rating</div>
-                    <div className="flex items-center gap-1 text-lg font-semibold">
-                      {auditorDetails[viewingApplication.auditor_id].rating || 0} <Star className="h-4 w-4 text-amber-500 fill-amber-500" />
+                    <div className="space-y-1.5 pt-1 text-sm">
+                      <div className="flex items-start gap-2"><Mail className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" /><span className="min-w-0 break-all">{viewingApplication.auditor?.email || 'N/A'}</span></div>
+                      <div className="flex items-start gap-2"><Phone className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" /><span className="min-w-0 break-all">{viewingApplication.auditor?.phone || 'N/A'}</span></div>
                     </div>
                   </div>
-                  <div className="bg-background p-3 rounded-lg border col-span-2">
-                    <div className="text-xs text-muted-foreground uppercase font-bold">Core Competency</div>
-                    <div className="font-medium text-primary">{auditorDetails[viewingApplication.auditor_id].core_competency || 'N/A'}</div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-slate-700 bg-slate-800 p-3">
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Experience</div>
+                      <div className="text-lg font-semibold text-white">{auditorDetails[viewingApplication.auditor_id].experience_years || 0} Years</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-700 bg-slate-800 p-3">
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Rating</div>
+                      <div className="flex items-center gap-1 text-lg font-semibold text-white">
+                        {auditorDetails[viewingApplication.auditor_id].rating || 0} <Star className="h-4 w-4 fill-amber-500 text-amber-500" />
+                      </div>
+                    </div>
+                    <div className="col-span-2 rounded-xl border border-slate-700 bg-slate-800 p-3">
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Core Competency</div>
+                      <div className="break-words font-medium text-indigo-300">{auditorDetails[viewingApplication.auditor_id].core_competency || 'N/A'}</div>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <Label className="flex items-center gap-2 text-primary font-semibold mb-2">
-                  <MessageSquare className="h-4 w-4" /> Why they applied
-                </Label>
-                <div className="bg-muted/30 p-4 rounded-lg text-sm italic border border-l-4 border-l-primary">
-                  "{viewingApplication.interest_reason || 'No specific reason provided.'}"
+                <div>
+                  <Label className="mb-2 flex items-center gap-2 font-semibold text-slate-900">
+                    <MessageSquare className="h-4 w-4" /> Why they applied
+                  </Label>
+                  <div className="break-words rounded-xl border border-slate-800 border-l-4 border-l-indigo-400 bg-slate-900 p-4 text-sm italic text-slate-100">
+                    "{viewingApplication.interest_reason || 'No specific reason provided.'}"
+                  </div>
                 </div>
+
+                {renderBankDetails()}
               </div>
 
-              {renderBankDetails()}
-
-              <Separator />
-
-              <DialogFooter className="gap-2 sm:gap-0 sticky bottom-0 bg-background pt-2">
-                <Button variant="outline" onClick={() => setAppDetailOpen(false)}>Close Review</Button>
-                <Button variant="destructive" onClick={() => handleDeleteApplication(viewingApplication.id)}>Reject Application</Button>
-                <Button className="bg-green-600 hover:bg-green-700" onClick={() => handleAllotAssignment(viewingApplication.id, viewingApplication.assignment_id, viewingApplication.auditor_id)}>
+              <DialogFooter className="shrink-0 flex-col gap-2 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:justify-end sm:space-x-0 sm:px-6">
+                <Button className="w-full bg-green-600 hover:bg-green-700 sm:order-3 sm:w-auto" onClick={() => handleAllotAssignment(viewingApplication.id, viewingApplication.assignment_id, viewingApplication.auditor_id)}>
                   Accept & Allot Assignment
                 </Button>
+                <Button variant="destructive" className="w-full sm:order-2 sm:w-auto" onClick={() => handleDeleteApplication(viewingApplication.id)}>Reject Application</Button>
+                <Button variant="outline" className="w-full border-slate-300 bg-white text-slate-900 hover:bg-slate-100 sm:order-1 sm:w-auto" onClick={() => setAppDetailOpen(false)}>Close Review</Button>
               </DialogFooter>
-            </div>
+            </>
           ) : (
-            <div className="py-10 text-center text-muted-foreground">Loading profile details...</div>
+            <div className="bg-white py-10 text-center text-slate-500">Loading profile details...</div>
           )}
         </DialogContent>
       </Dialog>
 
       {/* REALLOCATE (CHANGE AUDITOR) DIALOG */}
       <Dialog open={reallocateDialog} onOpenChange={setReallocateDialog}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Change Auditor</DialogTitle>
             <DialogDescription>
@@ -720,12 +684,12 @@ export default function AdminApplicationsPage() {
             {activeAssignmentForRealloc?.applicants.filter((a: any) => a.status !== 'accepted').length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">No other applicants available for this assignment.</div>
             ) : (
-              <div className="divide-y border rounded-xl overflow-hidden">
+              <div className="divide-y divide-white/60 overflow-hidden rounded-2xl border border-white/60 bg-white/40">
                 {activeAssignmentForRealloc?.applicants.filter((a: any) => a.status !== 'accepted').map((app: any) => {
                   const details = auditorDetails[app.auditor_id] || {};
                   return (
-                    <div key={app.id} className="p-4 bg-muted/5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-                      <div className="flex items-center gap-3">
+                    <div key={app.id} className="flex flex-col items-start justify-between gap-3 p-4 sm:flex-row sm:items-center sm:gap-4">
+                      <div className="flex min-w-0 items-center gap-3">
                         <Avatar className="h-10 w-10 border shrink-0">
                           <AvatarFallback className="bg-primary/10 text-primary">{app.auditor?.full_name?.substring(0, 2).toUpperCase() || 'U'}</AvatarFallback>
                         </Avatar>
@@ -754,7 +718,7 @@ export default function AdminApplicationsPage() {
 
       {/* --- DIFF MODAL --- */}
       <Dialog open={!!selectedKycAuditor} onOpenChange={(open) => !open && setSelectedKycAuditor(null)}>
-        <DialogContent className="max-w-4xl p-0 overflow-hidden border-0">
+        <DialogContent className="flex max-w-4xl flex-col gap-0 overflow-hidden border-0 p-0 sm:p-0">
           {selectedKycAuditor && reviewType && (
             <ApprovalDiffView
               type={reviewType}

@@ -4,7 +4,7 @@ import { ReportsManagement } from '@/components/ReportsManagement';
 export default function AdminReportsPage() {
   return (
     <DashboardLayout title="Live Reports" navItems={adminNavItems} activeTab="reports">
-      <div className="max-w-7xl mx-auto py-6">
+      <div className="mx-auto w-full min-w-0 max-w-[1600px]">
         <ReportsManagement />
       </div>
     </DashboardLayout>

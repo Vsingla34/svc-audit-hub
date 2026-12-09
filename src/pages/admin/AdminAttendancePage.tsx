@@ -98,7 +98,7 @@ export default function AdminAttendancePage() {
                     <CardDescription>
                         Approved mandays decide day-rate fees. Check-ins outside the site radius are flagged, not blocked.
                     </CardDescription>
-                    <div className="flex gap-2 pt-2">
+                    <div className="flex flex-wrap gap-2 pt-2">
                         <Button size="sm" variant={filter === 'pending_approval' ? 'default' : 'outline'} onClick={() => setFilter('pending_approval')}>Pending</Button>
                         <Button size="sm" variant={filter === 'breach' ? 'default' : 'outline'} onClick={() => setFilter('breach')}>
                             <AlertTriangle className="h-4 w-4 mr-1" /> Out of range

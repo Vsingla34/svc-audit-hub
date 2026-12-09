@@ -17,7 +17,7 @@ const inputCls = 'h-11 w-full min-w-0 rounded-xl border-white/60 bg-white/30 tex
 
 function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <section className={`${glass} min-w-0 p-4 sm:p-6`}>
+    <section className={`${glass} min-w-0 p-5 sm:p-6`}>
       <h3 className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold text-slate-900 sm:text-lg">
         {title}
         {note && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700">{note}</span>}
@@ -267,12 +267,7 @@ export default function ProfileEdit() {
 
   return (
     <DashboardLayout title="Edit Profile" navItems={auditorNavItems} activeTab="my-profile">
-      <div className="relative isolate mx-auto w-full max-w-4xl min-w-0 space-y-4 py-1 pb-24 sm:pb-6">
-        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-          <div className="absolute -left-16 top-10 h-72 w-72 rounded-full bg-indigo-400/50 blur-3xl" />
-          <div className="absolute right-0 top-1/3 h-80 w-80 rounded-full bg-sky-300/50 blur-3xl" />
-          <div className="absolute bottom-10 left-1/4 h-72 w-72 rounded-full bg-violet-400/40 blur-3xl" />
-        </div>
+      <div className="mx-auto w-full max-w-4xl min-w-0 space-y-6 pb-24 sm:pb-6">
 
 
         {profileStatus === 'pending' ? (

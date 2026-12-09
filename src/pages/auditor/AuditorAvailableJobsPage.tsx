@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { GlassTabs } from '@/components/ListControls';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
@@ -152,22 +153,14 @@ export default function AuditorAvailableJobsPage() {
           </DropdownMenu>
         </div>
 
-        {/* Category tabs (underline style) */}
-        <div className="flex gap-2 overflow-x-auto rounded-2xl border border-white/70 bg-white/45 p-1.5 shadow-sm backdrop-blur-xl">
-          {([['short', 'Short term'], ['long', 'Long term'], ['field', 'Field verification']] as const).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={`flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all sm:text-base ${tab === key ? 'bg-white/80 text-indigo-700 shadow-md ring-1 ring-white' : 'text-slate-600 hover:bg-white/40'
-                }`}
-            >
-              {label}
-              <span className={`rounded-full px-2 py-0.5 text-xs ${tab === key ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>
-                {counts[key]}
-              </span>
-            </button>
-          ))}
-        </div>
+        <GlassTabs<'short' | 'long' | 'field'>
+          value={tab} onChange={setTab}
+          tabs={[
+            { key: 'short', label: 'Short term', count: counts.short },
+            { key: 'long', label: 'Long term', count: counts.long },
+            { key: 'field', label: 'Field verification', count: counts.field },
+          ]}
+        />
 
         {isLoading ? (
           <div className="flex justify-center py-12 text-muted-foreground animate-pulse">Loading available jobs...</div>
@@ -185,7 +178,7 @@ export default function AuditorAvailableJobsPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
+          <div key={tab} className="stagger-children grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
             {visible.map(a => (
               <AssignmentCard key={a.id} a={a} onOpen={openJob} />
             ))}

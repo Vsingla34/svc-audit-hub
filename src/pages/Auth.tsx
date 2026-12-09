@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth';
 import { z } from 'zod';
-import { Loader2, MessageCircle, ArrowLeft } from 'lucide-react';
+import { Loader2, MessageCircle, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 
 // --- Validation Schemas ---
 const emailSchema = z.string().trim().email('Please enter a valid email address').max(255);
@@ -26,6 +26,26 @@ const SUPPORT_WHATSAPP = (import.meta.env.VITE_SUPPORT_WHATSAPP as string | unde
 
 const inputClass =
   'h-11 rounded-xl border border-slate-200 bg-white px-4 text-base placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-indigo-500/60 focus-visible:ring-offset-0';
+/** Password field with a show/hide toggle. */
+function PasswordInput({ className = '', ...props }: React.ComponentProps<typeof Input>) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <Input {...props} type={show ? 'text' : 'password'} className={`${className} pr-12`} />
+      <button
+        type="button"
+        onClick={() => setShow((v) => !v)}
+        aria-label={show ? 'Hide password' : 'Show password'}
+        aria-pressed={show}
+        tabIndex={-1}
+        className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+      >
+        {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+      </button>
+    </div>
+  );
+}
+
 const labelClass = 'text-sm font-medium text-gray-900';
 
 const GoogleIcon = () => (
@@ -280,7 +300,7 @@ export default function Auth() {
               <form onSubmit={handleReset} className="space-y-3">
                 <div className="space-y-1">
                   <Label htmlFor="new-password" className={labelClass}>New password</Label>
-                  <Input id="new-password" type="password" placeholder="Enter a new password" className={inputClass}
+                  <PasswordInput id="new-password" placeholder="Enter a new password" className={inputClass}
                     value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
                   {errors.newPassword && <p className="text-xs text-destructive">{errors.newPassword}</p>}
                 </div>
@@ -334,7 +354,7 @@ export default function Auth() {
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="signin-password" className={labelClass}>Password</Label>
-                        <Input id="signin-password" type="password" autoComplete="current-password" placeholder="Enter your password"
+                        <PasswordInput id="signin-password" autoComplete="current-password" placeholder="Enter your password"
                           className={inputClass}
                           value={password} onChange={(e) => setPassword(e.target.value)} required />
                       </div>
@@ -374,7 +394,7 @@ export default function Auth() {
                         </div>
                         <div className="space-y-1">
                           <Label htmlFor="signup-password" className={labelClass}>Password</Label>
-                          <Input id="signup-password" type="password" autoComplete="new-password" value={password}
+                          <PasswordInput id="signup-password" autoComplete="new-password" value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             className={`${inputClass} ${errors.password ? 'border-destructive' : ''}`} placeholder="Create a password" />
                           {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}

@@ -168,7 +168,8 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
           city: formData.city,
           state: formData.state,
           clientName: formData.client_name,
-          auditType: formData.audit_type
+          auditType: formData.audit_type,
+          assignmentId: newAssignment.id
         }
       }).then(({ data, error }) => {
         if (error) console.error("Push Notification Edge Function failed:", error);

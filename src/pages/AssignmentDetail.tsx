@@ -290,7 +290,7 @@ export default function AssignmentDetail() {
   if (!assignment) return null;
 
   const isAllottedToMe = assignment.allotted_to === user?.id;
-  const isAdmin = userRole === 'admin';
+  const isAdmin = ['admin', 'super_admin'].includes(String(userRole).toLowerCase());
   const canViewClientName = isAdmin || isAllottedToMe;
 
   const displayTitle = canViewClientName

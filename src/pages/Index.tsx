@@ -59,7 +59,7 @@ const Index = () => {
             <span className="font-heading text-xl font-semibold">AuditHub</span>
           </div>
           {/* Color Change: Header Button */}
-          <Button 
+          <Button
             onClick={() => navigate('/auth')}
             className="bg-[#4F46E5] hover:bg-[#4F46E5]/90 text-white"
           >
@@ -91,8 +91,8 @@ const Index = () => {
               </p>
               <div className="flex flex-col sm:flex-row gap-4 justify-center">
                 {/* Color Change: Primary Button */}
-                <Button 
-                  size="xl" 
+                <Button
+                  size="xl"
                   onClick={() => navigate('/auth')}
                   className="bg-[#4F46E5] hover:bg-[#4F46E5]/90 text-white"
                 >
@@ -100,9 +100,9 @@ const Index = () => {
                   <ArrowRight className="h-5 w-5 ml-2" />
                 </Button>
                 {/* Color Change: Outline Button */}
-                <Button 
-                  size="xl" 
-                  variant="outline" 
+                <Button
+                  size="xl"
+                  variant="outline"
                   onClick={() => navigate('/auth')}
                   className="border-[#4F46E5] text-[#4F46E5] hover:bg-[#4F46E5]/10 bg-transparent"
                 >
@@ -140,7 +140,7 @@ const Index = () => {
               A complete solution for agencies and auditors to collaborate efficiently
             </p>
           </div>
-          
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {features.map((feature, index) => (
               <Card key={index} className="card-interactive border-transparent hover:border-border">
@@ -175,9 +175,9 @@ const Index = () => {
                 Join hundreds of agencies and auditors already using AuditHub
               </p>
               {/* Color Change: CTA Button (White background with Indigo text) */}
-              <Button 
-                size="xl" 
-                variant="secondary" 
+              <Button
+                size="xl"
+                variant="secondary"
                 className="bg-white text-[#4F46E5] hover:bg-white/90"
                 onClick={() => navigate('/auth')}
               >

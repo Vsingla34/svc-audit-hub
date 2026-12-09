@@ -201,12 +201,7 @@ export default function BankKycDetails() {
 
   return (
     <DashboardLayout title="Bank & KYC Details" navItems={auditorNavItems} activeTab="bank-kyc">
-      <div className="relative isolate mx-auto w-full max-w-4xl min-w-0 space-y-4 py-1 pb-24 sm:pb-6">
-        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-          <div className="absolute -left-16 top-10 h-72 w-72 rounded-full bg-indigo-400/50 blur-3xl" />
-          <div className="absolute right-0 top-1/3 h-80 w-80 rounded-full bg-sky-300/50 blur-3xl" />
-          <div className="absolute bottom-10 left-1/4 h-72 w-72 rounded-full bg-violet-400/40 blur-3xl" />
-        </div>
+      <div className="mx-auto w-full max-w-4xl min-w-0 space-y-6 pb-24 sm:pb-6">
 
 
         {bankStatus === 'pending' ? (
@@ -221,7 +216,7 @@ export default function BankKycDetails() {
           </Alert>
         )}
 
-        <section className={`${glass} min-w-0 p-4 sm:p-6`}>
+        <section className={`${glass} min-w-0 p-5 sm:p-6`}>
           <h2 className="text-lg font-semibold text-slate-900 sm:text-xl">Payout details &amp; KYC</h2>
           <p className="mt-1 text-sm text-slate-600">Securely provide your banking information to receive audit payouts.</p>
 
@@ -237,7 +232,7 @@ export default function BankKycDetails() {
           </div>
         </section>
 
-        <section className={`${glass} min-w-0 p-4 sm:p-6`}>
+        <section className={`${glass} min-w-0 p-5 sm:p-6`}>
           <h2 className="text-lg font-semibold text-slate-900 sm:text-xl">Document verification</h2>
           <div className="mt-5 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {DOCS.map((d) => {

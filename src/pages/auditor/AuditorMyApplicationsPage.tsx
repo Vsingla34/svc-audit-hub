@@ -125,7 +125,7 @@ export default function AuditorMyApplicationsPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
+          <div key={tab} className="stagger-children grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
             {visible.map((app) => {
               const s = STATUS[app.status] ?? { label: app.status, tone: 'slate' as const };
               return (

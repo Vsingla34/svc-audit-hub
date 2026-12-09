@@ -10,7 +10,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { Star, Repeat, Pencil, Trash2 } from 'lucide-react';
 import { BulkUploadDialog } from '@/components/BulkUploadDialog';
 import { CreateAssignmentDialog } from '@/components/CreateAssignmentDialog';
-import { EditAssignmentDialog } from '@/components/EditAssignmentDialog'; 
+import { EditAssignmentDialog } from '@/components/EditAssignmentDialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AssignmentSearchExport } from '@/components/AssignmentSearchExport';
 import { AssignmentFilters } from '@/components/AssignmentFilters';
@@ -71,7 +71,7 @@ export default function AdminAssignmentsPage() {
     return assignments.filter(a => {
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
-        const match = 
+        const match =
           a.client_name?.toLowerCase().includes(q) ||
           a.branch_name?.toLowerCase().includes(q) ||
           a.city?.toLowerCase().includes(q) ||
@@ -111,16 +111,16 @@ export default function AdminAssignmentsPage() {
     setEditDialogOpen(true);
   };
 
-  const handleDeleteAssignment = async (id: string) => { 
-    if(confirm('Are you sure you want to delete this assignment?')) { 
+  const handleDeleteAssignment = async (id: string) => {
+    if (confirm('Are you sure you want to delete this assignment?')) {
       try {
-        await supabase.from('assignments').delete().eq('id', id); 
-        refreshAssignments(); 
+        await supabase.from('assignments').delete().eq('id', id);
+        refreshAssignments();
         toast.success('Assignment deleted successfully');
       } catch (err: any) {
         toast.error('Failed to delete: ' + err.message);
       }
-    } 
+    }
   };
 
   const handleOpenReallocate = async (assignmentId: string) => {
@@ -146,7 +146,7 @@ export default function AdminAssignmentsPage() {
         .from('auditor_profiles')
         .select('*')
         .in('user_id', auditorIds);
-      
+
       const mergedList = apps.map(app => {
         const profile = profiles?.find(p => p.user_id === app.auditor_id);
         return {
@@ -201,80 +201,80 @@ export default function AdminAssignmentsPage() {
   return (
     <DashboardLayout title="Assignments Management" navItems={adminNavItems} activeTab="assignments">
       <div className="space-y-4 max-w-7xl mx-auto py-6">
-        
-        <div className="flex gap-2 mb-6">
+
+        <div className="mb-6 flex flex-wrap gap-2">
           <CreateAssignmentDialog onAssignmentCreated={refreshAssignments} />
           <BulkUploadDialog userId={user?.id || ''} onSuccess={refreshAssignments} />
         </div>
 
-        <AssignmentFilters 
+        <AssignmentFilters
           filterStatus={filterStatus} filterState={filterState} filterCity={filterCity}
           filterAuditType={filterAuditType} filterDateFrom={filterDateFrom} filterDateTo={filterDateTo}
           onFilterChange={handleFilterChange} onReset={handleResetFilters}
           states={uniqueStates} cities={uniqueCities} auditTypes={uniqueAuditTypes}
         />
-        
+
         <AssignmentSearchExport assignments={filteredAssignments} searchQuery={searchQuery} onSearchChange={setSearchQuery} />
-        
+
         <Card>
           <CardContent className="p-0">
             {isLoading ? (
-               <div className="text-center py-10 text-muted-foreground animate-pulse">Loading assignments...</div>
+              <div className="text-center py-10 text-muted-foreground animate-pulse">Loading assignments...</div>
             ) : (
-               <Table>
-                 <TableHeader>
-                   <TableRow>
-                     <TableHead className="w-10"><Checkbox checked={selectedAssignments.length > 0 && selectedAssignments.length === filteredAssignments.length} onCheckedChange={toggleSelectAll} /></TableHead>
-                     <TableHead>Client</TableHead>
-                     <TableHead>Location</TableHead>
-                     <TableHead>Audit Type</TableHead>
-                     <TableHead>Date</TableHead>
-                     <TableHead>Status</TableHead>
-                     <TableHead className="text-right">Actions</TableHead>
-                   </TableRow>
-                 </TableHeader>
-                 <TableBody>
-                   {filteredAssignments.length === 0 ? (
-                     <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">No assignments found matching criteria</TableCell></TableRow>
-                   ) : (
-                     filteredAssignments.map(a => (
-                       <TableRow key={a.id}>
-                         <TableCell><Checkbox checked={selectedAssignments.includes(a.id)} onCheckedChange={() => toggleAssignmentSelection(a.id)} /></TableCell>
-                         <TableCell>
-                           <div className="font-medium">{a.client_name}</div>
-                           <div className="text-xs text-muted-foreground">{a.branch_name}</div>
-                         </TableCell>
-                         <TableCell>{a.city}, {a.state}</TableCell>
-                         <TableCell><Badge variant="outline">{a.audit_type}</Badge></TableCell>
-                         <TableCell>{new Date(a.audit_date).toLocaleDateString()}</TableCell>
-                         <TableCell><StatusBadge status={a.status} /></TableCell>
-                         <TableCell>
-                           <div className="flex justify-end gap-2">
-                             <Button size="icon" variant="ghost" onClick={() => handleEditAssignment(a)} title="Edit Assignment">
-                               <Pencil className="h-4 w-4 text-blue-600" />
-                             </Button>
-                             {a.status === 'allotted' && (
-                               <Button size="icon" variant="ghost" onClick={() => handleOpenReallocate(a.id)} title="Re-allocate">
-                                 <Repeat className="h-4 w-4 text-amber-600" />
-                               </Button>
-                             )}
-                             <Button size="icon" variant="ghost" onClick={() => handleDeleteAssignment(a.id)} title="Delete Assignment">
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                             </Button>
-                           </div>
-                         </TableCell>
-                       </TableRow>
-                     ))
-                   )}
-                 </TableBody>
-               </Table>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-10"><Checkbox checked={selectedAssignments.length > 0 && selectedAssignments.length === filteredAssignments.length} onCheckedChange={toggleSelectAll} /></TableHead>
+                    <TableHead>Client</TableHead>
+                    <TableHead>Location</TableHead>
+                    <TableHead>Audit Type</TableHead>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredAssignments.length === 0 ? (
+                    <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">No assignments found matching criteria</TableCell></TableRow>
+                  ) : (
+                    filteredAssignments.map(a => (
+                      <TableRow key={a.id}>
+                        <TableCell><Checkbox checked={selectedAssignments.includes(a.id)} onCheckedChange={() => toggleAssignmentSelection(a.id)} /></TableCell>
+                        <TableCell>
+                          <div className="font-medium">{a.client_name}</div>
+                          <div className="text-xs text-muted-foreground">{a.branch_name}</div>
+                        </TableCell>
+                        <TableCell>{a.city}, {a.state}</TableCell>
+                        <TableCell><Badge variant="outline">{a.audit_type}</Badge></TableCell>
+                        <TableCell>{new Date(a.audit_date).toLocaleDateString()}</TableCell>
+                        <TableCell><StatusBadge status={a.status} /></TableCell>
+                        <TableCell>
+                          <div className="flex justify-end gap-2">
+                            <Button size="icon" variant="ghost" onClick={() => handleEditAssignment(a)} title="Edit Assignment">
+                              <Pencil className="h-4 w-4 text-blue-600" />
+                            </Button>
+                            {a.status === 'allotted' && (
+                              <Button size="icon" variant="ghost" onClick={() => handleOpenReallocate(a.id)} title="Re-allocate">
+                                <Repeat className="h-4 w-4 text-amber-600" />
+                              </Button>
+                            )}
+                            <Button size="icon" variant="ghost" onClick={() => handleDeleteAssignment(a.id)} title="Delete Assignment">
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
             )}
           </CardContent>
         </Card>
       </div>
 
       {/* Edit Assignment Dialog */}
-      <EditAssignmentDialog 
+      <EditAssignmentDialog
         assignment={editingAssignment} open={editDialogOpen}
         onOpenChange={setEditDialogOpen} onSuccess={refreshAssignments}
       />
@@ -287,49 +287,49 @@ export default function AdminAssignmentsPage() {
             <DialogDescription>Select another auditor from the applicant pool.</DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-auto">
-             <Table>
-               <TableHeader>
-                 <TableRow>
-                   <TableHead>Auditor</TableHead>
-                   <TableHead>Stats</TableHead>
-                   <TableHead>Status</TableHead>
-                   <TableHead className="text-right">Action</TableHead>
-                 </TableRow>
-               </TableHeader>
-               <TableBody>
-                 {fetchingApplicants ? (
-                    <TableRow><TableCell colSpan={4} className="text-center py-4 text-muted-foreground">Loading applicants...</TableCell></TableRow>
-                 ) : reallocationList.length === 0 ? (
-                    <TableRow><TableCell colSpan={4} className="text-center py-4 text-muted-foreground">No other applicants found.</TableCell></TableRow>
-                 ) : (
-                    reallocationList.map((app) => (
-                      <TableRow key={app.id}>
-                         <TableCell>
-                            <div className="font-medium">{app.auditor?.full_name}</div>
-                            <div className="text-xs text-muted-foreground">{app.auditor?.email}</div>
-                         </TableCell>
-                         <TableCell>
-                            <div className="text-xs">
-                               <span className="font-semibold">{app.experience} yrs</span> • {app.rating} <Star className="inline h-3 w-3 fill-amber-500 text-amber-500"/>
-                            </div>
-                         </TableCell>
-                         <TableCell>
-                            <StatusBadge status={app.status} />
-                         </TableCell>
-                         <TableCell className="text-right">
-                            {app.status !== 'accepted' ? (
-                               <div className="flex justify-end gap-2">
-                                  <Button size="sm" onClick={() => confirmReallocation(app.id, app.auditor_id)}>Assign</Button>
-                               </div>
-                            ) : (
-                               <span className="text-xs font-medium text-green-600">Current</span>
-                            )}
-                         </TableCell>
-                      </TableRow>
-                    ))
-                 )}
-               </TableBody>
-             </Table>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Auditor</TableHead>
+                  <TableHead>Stats</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {fetchingApplicants ? (
+                  <TableRow><TableCell colSpan={4} className="text-center py-4 text-muted-foreground">Loading applicants...</TableCell></TableRow>
+                ) : reallocationList.length === 0 ? (
+                  <TableRow><TableCell colSpan={4} className="text-center py-4 text-muted-foreground">No other applicants found.</TableCell></TableRow>
+                ) : (
+                  reallocationList.map((app) => (
+                    <TableRow key={app.id}>
+                      <TableCell>
+                        <div className="font-medium">{app.auditor?.full_name}</div>
+                        <div className="text-xs text-muted-foreground">{app.auditor?.email}</div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="text-xs">
+                          <span className="font-semibold">{app.experience} yrs</span> • {app.rating} <Star className="inline h-3 w-3 fill-amber-500 text-amber-500" />
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={app.status} />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {app.status !== 'accepted' ? (
+                          <div className="flex justify-end gap-2">
+                            <Button size="sm" onClick={() => confirmReallocation(app.id, app.auditor_id)}>Assign</Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs font-medium text-green-600">Current</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
           </div>
           <DialogFooter><Button variant="outline" onClick={() => setReallocateDialogOpen(false)}>Cancel</Button></DialogFooter>
         </DialogContent>

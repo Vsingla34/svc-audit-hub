@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
@@ -9,24 +9,10 @@ interface AuditorAnalyticsProps {
 }
 
 export function AuditorAnalytics({ userId }: AuditorAnalyticsProps) {
-  const [stats, setStats] = useState({
-    totalAssignments: 0,
-    completedAssignments: 0,
-    pendingAssignments: 0,
-    totalEarnings: 0,
-    averageRating: 0,
-    completionRate: 0,
-  });
-  const [monthlyData, setMonthlyData] = useState<any[]>([]);
-  const [statusDistribution, setStatusDistribution] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchAnalytics();
-  }, [userId]);
-
-  const fetchAnalytics = async () => {
-    try {
+  // Cached + prefetched after login, so this page opens instantly.
+  const { data, isLoading: loading } = useQuery({
+    queryKey: ['auditor-analytics', userId],
+    queryFn: async () => {
       // Fetch all assignments for this auditor
       const { data: assignments, error } = await supabase
         .from('assignments')
@@ -47,14 +33,14 @@ export function AuditorAnalytics({ userId }: AuditorAnalyticsProps) {
         .eq('user_id', userId)
         .single();
 
-      setStats({
+      const stats = {
         totalAssignments: assignments?.length || 0,
         completedAssignments: completed.length,
         pendingAssignments: pending.length,
         totalEarnings,
         averageRating: profile?.rating || 0,
         completionRate: assignments?.length ? (completed.length / assignments.length) * 100 : 0,
-      });
+      };
 
       // Monthly data, keyed by YYYY-MM so months sort chronologically
       const monthlyMap = new Map<string, { count: number; earnings: number }>();
@@ -68,14 +54,14 @@ export function AuditorAnalytics({ userId }: AuditorAnalyticsProps) {
         });
       });
 
-      setMonthlyData(Array.from(monthlyMap.entries())
+      const monthlyData = Array.from(monthlyMap.entries())
         .sort(([x], [y]) => x.localeCompare(y))
         .slice(-6)
         .map(([key, data]) => ({
           month: new Date(`${key}-01T00:00:00`).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
           assignments: data.count,
           earnings: data.earnings,
-        })));
+        }));
 
       // Status distribution
       const statusCount = {
@@ -84,14 +70,15 @@ export function AuditorAnalytics({ userId }: AuditorAnalyticsProps) {
         Allotted: assignments?.filter(a => a.status === 'allotted').length || 0,
       };
 
-      setStatusDistribution(Object.entries(statusCount).map(([name, value]) => ({ name, value })));
+      const statusDistribution = Object.entries(statusCount).map(([name, value]) => ({ name, value }));
+      return { stats, monthlyData, statusDistribution };
 
-    } catch (error) {
-      console.error('Error fetching analytics:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    enabled: !!userId,
+  });
+  const stats = data?.stats ?? { totalAssignments: 0, completedAssignments: 0, pendingAssignments: 0, totalEarnings: 0, averageRating: 0, completionRate: 0 };
+  const monthlyData = data?.monthlyData ?? [];
+  const statusDistribution = data?.statusDistribution ?? [];
 
   const COLORS = ['#4338CA', '#0EA5E9', '#8B5CF6'];
   const glass = 'rounded-2xl border border-white/60 bg-white/55 shadow-[0_8px_32px_rgba(67,56,202,0.12)] backdrop-blur-xl backdrop-saturate-150';

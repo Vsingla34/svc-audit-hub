@@ -32,7 +32,7 @@ export const adminNavItems = [
   // UNIFIED DIRECTORY LINK
   { title: 'Auditor Directory', href: '/admin/users', icon: Users, tabValue: 'users' },
 
-  { title: 'Finance & Payments', href: '/payments', icon: CreditCard, tabValue: 'payments' },
+  { title: 'Finance & Payments', href: '/admin/finance', icon: CreditCard, tabValue: 'finance' },
   { title: 'Map View', href: '/map', icon: MapPin, tabValue: 'map-view' },
 ];
 
@@ -76,7 +76,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 });
+    scrollRef.current?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [pathname]);
 
   const update = React.useCallback((m: ShellMeta) => {
@@ -115,11 +115,11 @@ class PageErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 
 function PageSkeleton() {
   return (
-    <div className="space-y-3 animate-pulse" aria-busy="true">
-      <div className="h-11 rounded-xl bg-white/50" />
-      <div className="h-10 w-2/3 rounded-xl bg-white/40" />
+    <div className="space-y-3" aria-busy="true">
+      <div className="skeleton-shimmer h-11 rounded-xl bg-white/50" />
+      <div className="skeleton-shimmer h-10 w-2/3 rounded-xl bg-white/40" />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {[0, 1, 2].map((i) => <div key={i} className="h-40 rounded-2xl bg-white/40" />)}
+        {[0, 1, 2].map((i) => <div key={i} className="skeleton-shimmer h-40 rounded-2xl bg-white/40" />)}
       </div>
     </div>
   );
@@ -151,6 +151,15 @@ function Chrome({
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Admins get the full auditor workspace plus a separate "Only Admin Tabs" section.
+  const isAdmin = ['admin', 'super_admin'].includes(String(userRole).toLowerCase());
+  const sections: { label: string; adminOnly?: boolean; items: NavItem[] }[] = isAdmin
+    ? [
+      { label: 'My Workspace', items: auditorNavItems },
+      { label: 'Only Admin Tabs', adminOnly: true, items: adminNavItems },
+    ]
+    : [{ label: 'Auditor Portal', items: navItems }];
+
   const handleLogout = async () => {
     await signOut();
   };
@@ -163,12 +172,11 @@ function Chrome({
       <div aria-hidden className="pointer-events-none absolute -bottom-28 left-1/3 -z-10 h-80 w-80 rounded-full bg-sky-300/40 blur-3xl" />
 
       {/* MOBILE OVERLAY */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-40 md:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-        />
-      )}
+      <div
+        aria-hidden
+        className={`fixed inset-0 z-40 bg-black/50 transition-opacity duration-300 md:hidden ${mobileMenuOpen ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+        onClick={() => setMobileMenuOpen(false)}
+      />
 
       {/* SIDEBAR */}
       <aside
@@ -185,28 +193,36 @@ function Chrome({
         </div>
 
         <div className="flex-1 overflow-y-auto py-4 px-3 space-y-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-          <div className="mb-4 px-3 text-xs font-semibold text-indigo-300/80 uppercase tracking-wider">
-            {userRole === 'admin' ? 'Admin Panel' : 'Auditor Portal'}
-          </div>
-
-          {navItems.map((item) => {
-            const isActive = activeTab === item.tabValue || location.pathname.includes(item.href);
-
-            return (
-              <Link
-                key={item.tabValue}
-                to={item.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${isActive
-                    ? 'bg-gradient-to-r from-indigo-500 to-violet-500 text-white font-medium shadow-lg shadow-indigo-900/40 ring-1 ring-white/25'
-                    : 'text-slate-200 hover:bg-white/10 hover:text-white'
-                  }`}
-              >
-                <item.icon className={`h-5 w-5 ${isActive ? 'text-white' : 'text-indigo-200/70'}`} />
-                {item.title}
-              </Link>
-            );
-          })}
+          {sections.map((section, si) => (
+            <div key={section.label} className={si > 0 ? 'mt-5 border-t border-white/10 pt-4' : ''}>
+              <div className={`mb-2 px-3 text-xs font-semibold uppercase tracking-wider ${section.adminOnly ? 'text-amber-300' : 'text-indigo-300/80'}`}>
+                {section.label}
+              </div>
+              <div className="space-y-1">
+                {section.items.map((item) => {
+                  const isActive = isAdmin
+                    ? location.pathname === item.href || location.pathname.startsWith(item.href + '/')
+                    : activeTab === item.tabValue || location.pathname.includes(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      to={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 transition-all duration-200 ${isActive
+                          ? section.adminOnly
+                            ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white font-medium shadow-lg shadow-amber-900/30 ring-1 ring-white/25'
+                            : 'bg-gradient-to-r from-indigo-500 to-violet-500 text-white font-medium shadow-lg shadow-indigo-900/40 ring-1 ring-white/25'
+                          : 'text-slate-200 hover:translate-x-1 hover:bg-white/10 hover:text-white'
+                        }`}
+                    >
+                      <item.icon className={`h-5 w-5 ${isActive ? 'text-white' : section.adminOnly ? 'text-amber-200/70' : 'text-indigo-200/70'}`} />
+                      {item.title}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
 
         <div className="p-4 border-t border-white/10">
@@ -225,27 +241,29 @@ function Chrome({
       <main className="flex-1 flex flex-col h-screen overflow-hidden">
         {/* HEADER */}
         <header className="z-10 flex h-16 shrink-0 items-center justify-between border-b border-white/60 bg-white/50 px-4 shadow-sm backdrop-blur-xl sm:px-6">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
-              className="md:hidden p-2 text-gray-600 hover:bg-gray-100 rounded-md"
+              className="shrink-0 md:hidden p-2 text-gray-600 hover:bg-gray-100 rounded-md"
               onClick={() => setMobileMenuOpen(true)}
             >
               <Menu className="h-6 w-6" />
             </button>
-            <h1 className="min-w-0 truncate text-lg sm:text-2xl font-bold text-gray-800 tracking-tight">
+            <h1 title={title} className="min-w-0 line-clamp-2 break-words text-base font-bold leading-tight tracking-tight text-gray-800 sm:text-2xl sm:leading-tight">
               {title}
             </h1>
           </div>
           <img
             src="/logo.png"
             alt="StockCheck360"
-            className="h-8 w-auto max-w-[120px] shrink-0 object-contain drop-shadow-sm sm:h-9"
+            className="ml-3 h-8 w-auto max-w-[110px] shrink-0 object-contain drop-shadow-sm sm:h-9 sm:max-w-[140px]"
           />
         </header>
 
         {/* PAGE CONTENT */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {children}
+        <div ref={scrollRef} className="scroll-smooth-area flex-1 overflow-y-auto p-4 sm:p-6">
+          <div key={location.pathname} className="page-enter">
+            {children}
+          </div>
         </div>
       </main>
 
