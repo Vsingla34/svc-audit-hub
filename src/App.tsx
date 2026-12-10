@@ -38,6 +38,7 @@ const AdminAttendancePage = lazyPage("admin/AdminAttendancePage", () => import("
 
 // NEW UNIFIED USERS PAGE
 const AdminUsersPage = lazyPage("admin/AdminUsersPage", () => import("./pages/admin/AdminUsersPage"));
+const AdminRolesPage = lazyPage("admin/AdminRolesPage", () => import("./pages/admin/AdminRolesPage"));
 
 // 3. Lazy loaded Auditor Pages
 const AuditorAvailableJobsPage = lazyPage("auditor/AuditorAvailableJobsPage", () => import("./pages/auditor/AuditorAvailableJobsPage"));
@@ -62,6 +63,7 @@ const routeLoaders = [
   () => import("./pages/admin/AdminReportsPage"),
   () => import("./pages/admin/AdminAttendancePage"),
   () => import("./pages/admin/AdminUsersPage"),
+  () => import("./pages/admin/AdminRolesPage"),
   () => import("./pages/auditor/AuditorAvailableJobsPage"),
   () => import("./pages/auditor/AuditorMyApplicationsPage"),
   () => import("./pages/auditor/AuditorMyAssignmentsPage"),
@@ -98,9 +100,15 @@ const GlobalLoader = () => (
 const ProtectedRoute = ({
   children,
   requiredRole,
+  allowEmployer,
+  blockEmployer,
 }: {
   children: React.ReactNode;
-  requiredRole?: "admin" | "auditor" | "client";
+  requiredRole?: "admin" | "super_admin" | "auditor" | "client";
+  /** Let employers in too (used for the public job list and job details). */
+  allowEmployer?: boolean;
+  /** Keep employers out of this page (auditor directory, map). */
+  blockEmployer?: boolean;
 }) => {
   const { user, loading, userRole, isProfileComplete } = useAuth();
   const location = useLocation();
@@ -112,14 +120,21 @@ const ProtectedRoute = ({
 
   const currentRole = (userRole || "auditor").toLowerCase();
 
+  if (blockEmployer && currentRole === "admin") return <Navigate to="/dashboard" replace />;
+
   if (requiredRole) {
     const reqRole = requiredRole.toLowerCase();
-    const isAdminPath = reqRole === "admin";
-    const isUserAdmin = currentRole === "admin" || currentRole === "super_admin";
+    const isSuper = currentRole === "super_admin";
+    const isEmployer = currentRole === "admin";
 
-    if (isAdminPath && !isUserAdmin) return <Navigate to="/dashboard" replace />;
-    if (!isAdminPath && !isUserAdmin && currentRole !== reqRole)
-      return <Navigate to="/dashboard" replace />;
+    // super_admin pages: super admins only.
+    if (reqRole === "super_admin" && !isSuper) return <Navigate to="/dashboard" replace />;
+    // admin pages: employers and super admins.
+    if (reqRole === "admin" && !(isSuper || isEmployer)) return <Navigate to="/dashboard" replace />;
+    // employee pages: employees and super admins (employers only where allowed).
+    if (reqRole !== "admin" && reqRole !== "super_admin" && !isSuper && currentRole !== reqRole) {
+      if (!(isEmployer && allowEmployer)) return <Navigate to="/dashboard" replace />;
+    }
   }
 
   if (
@@ -155,8 +170,10 @@ const ProtectedShell = () => {
   // Pre-load every auditor page's data as soon as we know who is signed in.
   useEffect(() => {
     if (!user || !userRole) return;
-    prefetchAuditorData(queryClient, user.id);
-    if (['admin', 'super_admin'].includes(userRole.toLowerCase())) prefetchAdminData(queryClient);
+    const role = userRole.toLowerCase();
+    // Employers never open the employee pages, so only warm what they use.
+    if (role !== 'admin') prefetchAuditorData(queryClient, user.id);
+    if (role === 'admin' || role === 'super_admin') prefetchAdminData(queryClient, user.id, role === 'super_admin');
   }, [user?.id, userRole, queryClient]);
 
   if (loading) return <GlobalLoader />;
@@ -187,25 +204,27 @@ function App() {
                   <Route path="/admin/overview" element={<ProtectedRoute requiredRole="admin"><AdminOverviewPage /></ProtectedRoute>} />
                   <Route path="/admin/assignments" element={<ProtectedRoute requiredRole="admin"><AdminAssignmentsPage /></ProtectedRoute>} />
                   <Route path="/admin/applications" element={<ProtectedRoute requiredRole="admin"><AdminApplicationsPage /></ProtectedRoute>} />
-                  <Route path="/admin/deadlines" element={<ProtectedRoute requiredRole="admin"><AdminDeadlinesPage /></ProtectedRoute>} />
+                  <Route path="/admin/deadlines" element={<ProtectedRoute requiredRole="super_admin"><AdminDeadlinesPage /></ProtectedRoute>} />
                   <Route path="/admin/attendance" element={<ProtectedRoute requiredRole="admin"><AdminAttendancePage /></ProtectedRoute>} />
                   <Route path="/admin/reports" element={<ProtectedRoute requiredRole="admin"><AdminReportsPage /></ProtectedRoute>} />
 
+                  <Route path="/admin/roles" element={<ProtectedRoute requiredRole="super_admin"><AdminRolesPage /></ProtectedRoute>} />
+
                   {/* CONSOLIDATED USERS ROUTE */}
-                  <Route path="/admin/users" element={<ProtectedRoute requiredRole="admin"><AdminUsersPage /></ProtectedRoute>} />
+                  <Route path="/admin/users" element={<ProtectedRoute requiredRole="super_admin"><AdminUsersPage /></ProtectedRoute>} />
 
                   <Route path="/auditor/overview" element={<Navigate to="/auditor/available-jobs" replace />} />
-                  <Route path="/auditor/available-jobs" element={<ProtectedRoute requiredRole="auditor"><AuditorAvailableJobsPage /></ProtectedRoute>} />
+                  <Route path="/auditor/available-jobs" element={<ProtectedRoute requiredRole="auditor" allowEmployer><AuditorAvailableJobsPage /></ProtectedRoute>} />
                   <Route path="/auditor/assignments" element={<ProtectedRoute requiredRole="auditor"><AuditorMyAssignmentsPage /></ProtectedRoute>} />
                   <Route path="/auditor/applications" element={<ProtectedRoute requiredRole="auditor"><AuditorMyApplicationsPage /></ProtectedRoute>} />
                   <Route path="/auditor/analytics" element={<ProtectedRoute requiredRole="auditor"><AuditorAnalyticsPage /></ProtectedRoute>} />
 
                   <Route path="/profile-setup" element={<ProtectedRoute><AuditorProfileSetup /></ProtectedRoute>} />
-                  <Route path="/profile-edit" element={<ProtectedRoute><ProfileEdit /></ProtectedRoute>} />
-                  <Route path="/bank-kyc" element={<ProtectedRoute><BankKycDetails /></ProtectedRoute>} />
-                  <Route path="/payments" element={<ProtectedRoute><PaymentsDashboard mode="auditor" /></ProtectedRoute>} />
-                  <Route path="/admin/finance" element={<ProtectedRoute requiredRole="admin"><PaymentsDashboard mode="admin" /></ProtectedRoute>} />
-                  <Route path="/map" element={<ProtectedRoute><MapView /></ProtectedRoute>} />
+                  <Route path="/profile-edit" element={<ProtectedRoute requiredRole="auditor"><ProfileEdit /></ProtectedRoute>} />
+                  <Route path="/bank-kyc" element={<ProtectedRoute requiredRole="auditor"><BankKycDetails /></ProtectedRoute>} />
+                  <Route path="/payments" element={<ProtectedRoute requiredRole="auditor"><PaymentsDashboard mode="auditor" /></ProtectedRoute>} />
+                  <Route path="/admin/finance" element={<ProtectedRoute requiredRole="super_admin"><PaymentsDashboard mode="admin" /></ProtectedRoute>} />
+                  <Route path="/map" element={<ProtectedRoute blockEmployer><MapView /></ProtectedRoute>} />
                   <Route path="/assignment/:id" element={<ProtectedRoute><AssignmentDetail /></ProtectedRoute>} />
                 </Route>
                 <Route path="*" element={<NotFound />} />

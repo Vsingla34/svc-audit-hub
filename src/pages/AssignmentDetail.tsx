@@ -25,6 +25,7 @@ export default function AssignmentDetail() {
   const navigate = useNavigate();
   const { user, userRole } = useAuth();
   // Anyone who is not an admin can apply; the database enforces who is actually allowed.
+  // Only employees apply. Employers and super admins never see the Apply button.
   const isApplicant = !!userRole ? !['admin', 'super_admin'].includes(userRole.toLowerCase()) : true;
   const { toast } = useToast();
   const routerLocation = useLocation();
@@ -291,7 +292,10 @@ export default function AssignmentDetail() {
 
   const isAllottedToMe = assignment.allotted_to === user?.id;
   const isAdmin = ['admin', 'super_admin'].includes(String(userRole).toLowerCase());
-  const canViewClientName = isAdmin || isAllottedToMe;
+  // Super admins see every client name. An employer sees the client only on a job he posted.
+  const isSuperAdmin = String(userRole).toLowerCase() === 'super_admin';
+  const isMine = !!user && assignment.created_by === user.id;
+  const canViewClientName = isSuperAdmin || (isAdmin && isMine) || isAllottedToMe;
 
   const displayTitle = canViewClientName
     ? (assignment.client_name || 'Unnamed Client')

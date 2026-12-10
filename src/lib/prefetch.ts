@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import {
-    ADMIN_KEYS, fetchAdminAssignments, fetchPendingKyc, fetchAttendance,
+    ADMIN_KEYS, adminAssignmentsKey, fetchAdminAssignments, fetchPendingKyc, fetchAttendance,
     fetchJobApplicationsData, fetchLiveReports, fetchDeadlinesData, fetchUsersDirectory,
 } from '@/lib/adminQueries';
 
@@ -91,15 +91,17 @@ export function prefetchAuditorData(qc: QueryClient, userId: string) {
 }
 
 /** Warm every admin page's data right after an admin signs in. */
-export function prefetchAdminData(qc: QueryClient) {
+export function prefetchAdminData(qc: QueryClient, userId: string, isSuper: boolean) {
     const warm = (key: readonly unknown[], fn: () => Promise<unknown>, staleTime = 1000 * 60 * 5) =>
         qc.prefetchQuery({ queryKey: [...key], queryFn: fn, staleTime }).catch(() => { });
-    warm(ADMIN_KEYS.assignments, fetchAdminAssignments);
-    warm(ADMIN_KEYS.pendingKyc, fetchPendingKyc, 1000 * 30);
+    // Employers only ever see their own jobs; super admins see all.
+    warm(adminAssignmentsKey(isSuper ? null : userId), () => fetchAdminAssignments(isSuper ? null : userId));
     warm(ADMIN_KEYS.attendance('pending_approval'), () => fetchAttendance('pending_approval'), 1000 * 30);
-    warm(ADMIN_KEYS.users, fetchUsersDirectory);
-    // These three pages keep their own copy in state and read the cache once on open.
+    // These pages keep their own copy in state and read the cache once on open.
     warm(ADMIN_KEYS.jobApps, fetchJobApplicationsData, 1000 * 30);
     warm(ADMIN_KEYS.liveReports, fetchLiveReports, 1000 * 30);
+    if (!isSuper) return;
+    warm(ADMIN_KEYS.pendingKyc, fetchPendingKyc, 1000 * 30);
+    warm(ADMIN_KEYS.users, fetchUsersDirectory);
     warm(ADMIN_KEYS.deadlines, fetchDeadlinesData, 1000 * 30);
 }

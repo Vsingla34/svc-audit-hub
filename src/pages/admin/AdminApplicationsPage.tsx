@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/lib/auth';
+import { isSuperAdminRole } from '@/lib/roles';
 import { SignedDocLink } from '@/components/SignedDocLink';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ADMIN_KEYS, fetchJobApplicationsData, fetchPendingKyc } from '@/lib/adminQueries';
@@ -22,6 +24,10 @@ const db = supabase as unknown as SupabaseClient;
 
 export default function AdminApplicationsPage() {
   const queryClient = useQueryClient();
+  const { userRole } = useAuth();
+  // Employers review applicants to their own jobs only. Bank, KYC and profile approvals are super-admin work.
+  const isSuper = isSuperAdminRole(userRole);
+  const pageTitle = isSuper ? 'Applications & KYC' : 'Applicants';
   // Seed from the cache (filled right after sign-in) so the page opens instantly.
   const cachedApps = queryClient.getQueryData<any>(ADMIN_KEYS.jobApps);
   const [applications, setApplications] = useState<any[]>(cachedApps?.applications ?? []);
@@ -62,6 +68,7 @@ export default function AdminApplicationsPage() {
   const { data: pendingKyc = [], isLoading: kycLoading } = useQuery({
     queryKey: [...ADMIN_KEYS.pendingKyc],
     queryFn: fetchPendingKyc,
+    enabled: isSuper,
   });
 
   const pendingProfiles = pendingKyc.filter((k: any) => k.profile_status === 'pending');
@@ -142,6 +149,7 @@ export default function AdminApplicationsPage() {
 
   const fetchBankDetails = async (userId: string) => {
     setBankDetails(null);
+    if (!isSuper) return;
     try {
       const { data, error } = await supabase.from('bank_kyc_details').select('*').eq('user_id', userId).maybeSingle();
       if (!error && data) setBankDetails(data);
@@ -373,19 +381,19 @@ export default function AdminApplicationsPage() {
   };
 
   if (loading || kycLoading) {
-    return <DashboardLayout title="Applications & KYC" navItems={adminNavItems} activeTab="applications">
+    return <DashboardLayout title={pageTitle} navItems={adminNavItems} activeTab="applications">
       <div className="flex items-center justify-center h-64 text-muted-foreground animate-pulse">Loading applications and KYC data...</div>
     </DashboardLayout>;
   }
 
   return (
-    <DashboardLayout title="Applications & KYC" navItems={adminNavItems} activeTab="applications">
+    <DashboardLayout title={pageTitle} navItems={adminNavItems} activeTab="applications">
       <div className="mx-auto w-full min-w-0 max-w-[1600px] space-y-8">
 
         {/* --- SECTION 1: PENDING JOB APPLICATIONS & REALLOCATIONS --- */}
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xl font-bold tracking-tight sm:text-2xl">Assignment Applications</h2>
+            <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{isSuper ? 'Assignment Applications' : 'Applicants to your assignments'}</h2>
             <Badge variant="secondary" className="text-base">{applications.length} pending</Badge>
           </div>
 
@@ -512,79 +520,81 @@ export default function AdminApplicationsPage() {
           )}
         </div>
 
-        <Separator />
+        {isSuper && (<>
+          <Separator />
 
-        {/* --- SECTION 2: PROFILE APPROVALS --- */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-              <UserCircle className="h-6 w-6 text-blue-600" /> Auditor Profile Approvals
-            </h2>
-            <Badge variant="secondary" className="text-base bg-blue-100 text-blue-700 hover:bg-blue-100 border-none">{pendingProfiles.length} pending</Badge>
+          {/* --- SECTION 2: PROFILE APPROVALS --- */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+                <UserCircle className="h-6 w-6 text-blue-600" /> Auditor Profile Approvals
+              </h2>
+              <Badge variant="secondary" className="text-base bg-blue-100 text-blue-700 hover:bg-blue-100 border-none">{pendingProfiles.length} pending</Badge>
+            </div>
+
+            <Card>
+              <CardContent className="p-0">
+                {pendingProfiles.length === 0 ? <p className="text-center py-12 text-muted-foreground bg-muted/10 border-dashed border">No pending profiles to review.</p> : (
+                  <div className="grid gap-0 divide-y">
+                    {pendingProfiles.map((kyc: any) => (
+                      <div key={kyc.id} className="flex flex-col md:flex-row items-center justify-between p-5 bg-card hover:bg-muted/10 transition-colors">
+                        <div className="flex items-center gap-4 mb-4 md:mb-0">
+                          <div className="h-12 w-12 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold text-lg">
+                            {kyc.profiles?.full_name?.charAt(0) || 'U'}
+                          </div>
+                          <div>
+                            <h4 className="font-semibold text-foreground">{kyc.profiles?.full_name || 'Unknown Auditor'}</h4>
+                            <p className="text-sm text-muted-foreground">{kyc.profiles?.email || 'No email'}</p>
+                          </div>
+                        </div>
+                        <Button onClick={() => handleReviewKycClick(kyc, 'Profile')} variant="outline" className="w-full md:w-auto border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 shadow-sm">
+                          <UserCheck className="h-4 w-4 mr-2" /> Review Profile Details
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </div>
 
-          <Card>
-            <CardContent className="p-0">
-              {pendingProfiles.length === 0 ? <p className="text-center py-12 text-muted-foreground bg-muted/10 border-dashed border">No pending profiles to review.</p> : (
-                <div className="grid gap-0 divide-y">
-                  {pendingProfiles.map((kyc: any) => (
-                    <div key={kyc.id} className="flex flex-col md:flex-row items-center justify-between p-5 bg-card hover:bg-muted/10 transition-colors">
-                      <div className="flex items-center gap-4 mb-4 md:mb-0">
-                        <div className="h-12 w-12 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold text-lg">
-                          {kyc.profiles?.full_name?.charAt(0) || 'U'}
+          <Separator />
+
+          {/* --- SECTION 3: BANK & KYC APPROVALS --- */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+                <Landmark className="h-6 w-6 text-emerald-600" /> Bank & Identity Approvals
+              </h2>
+              <Badge variant="secondary" className="text-base bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-none">{pendingBanks.length} pending</Badge>
+            </div>
+
+            <Card>
+              <CardContent className="p-0">
+                {pendingBanks.length === 0 ? <p className="text-center py-12 text-muted-foreground bg-muted/10 border-dashed border">No pending bank details to review.</p> : (
+                  <div className="grid gap-0 divide-y">
+                    {pendingBanks.map((kyc: any) => (
+                      <div key={kyc.id} className="flex flex-col md:flex-row items-center justify-between p-5 bg-card hover:bg-muted/10 transition-colors">
+                        <div className="flex items-center gap-4 mb-4 md:mb-0">
+                          <div className="h-12 w-12 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 font-bold text-lg">
+                            {kyc.profiles?.full_name?.charAt(0) || 'U'}
+                          </div>
+                          <div>
+                            <h4 className="font-semibold text-foreground">{kyc.profiles?.full_name || 'Unknown Auditor'}</h4>
+                            <p className="text-sm text-muted-foreground">{kyc.profiles?.email || 'No email'}</p>
+                          </div>
                         </div>
-                        <div>
-                          <h4 className="font-semibold text-foreground">{kyc.profiles?.full_name || 'Unknown Auditor'}</h4>
-                          <p className="text-sm text-muted-foreground">{kyc.profiles?.email || 'No email'}</p>
-                        </div>
+                        <Button onClick={() => handleReviewKycClick(kyc, 'Bank')} variant="outline" className="w-full md:w-auto border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 shadow-sm">
+                          <Building2 className="h-4 w-4 mr-2" /> Review Bank & KYC
+                        </Button>
                       </div>
-                      <Button onClick={() => handleReviewKycClick(kyc, 'Profile')} variant="outline" className="w-full md:w-auto border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 shadow-sm">
-                        <UserCheck className="h-4 w-4 mr-2" /> Review Profile Details
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        <Separator />
-
-        {/* --- SECTION 3: BANK & KYC APPROVALS --- */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-              <Landmark className="h-6 w-6 text-emerald-600" /> Bank & Identity Approvals
-            </h2>
-            <Badge variant="secondary" className="text-base bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-none">{pendingBanks.length} pending</Badge>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </div>
-
-          <Card>
-            <CardContent className="p-0">
-              {pendingBanks.length === 0 ? <p className="text-center py-12 text-muted-foreground bg-muted/10 border-dashed border">No pending bank details to review.</p> : (
-                <div className="grid gap-0 divide-y">
-                  {pendingBanks.map((kyc: any) => (
-                    <div key={kyc.id} className="flex flex-col md:flex-row items-center justify-between p-5 bg-card hover:bg-muted/10 transition-colors">
-                      <div className="flex items-center gap-4 mb-4 md:mb-0">
-                        <div className="h-12 w-12 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 font-bold text-lg">
-                          {kyc.profiles?.full_name?.charAt(0) || 'U'}
-                        </div>
-                        <div>
-                          <h4 className="font-semibold text-foreground">{kyc.profiles?.full_name || 'Unknown Auditor'}</h4>
-                          <p className="text-sm text-muted-foreground">{kyc.profiles?.email || 'No email'}</p>
-                        </div>
-                      </div>
-                      <Button onClick={() => handleReviewKycClick(kyc, 'Bank')} variant="outline" className="w-full md:w-auto border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 shadow-sm">
-                        <Building2 className="h-4 w-4 mr-2" /> Review Bank & KYC
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+        </>)}
 
       </div>
 
@@ -653,7 +663,7 @@ export default function AdminApplicationsPage() {
                   </div>
                 </div>
 
-                {renderBankDetails()}
+                {isSuper && renderBankDetails()}
               </div>
 
               <DialogFooter className="shrink-0 flex-col gap-2 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:justify-end sm:space-x-0 sm:px-6">

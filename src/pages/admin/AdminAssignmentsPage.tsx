@@ -17,22 +17,20 @@ import { AssignmentFilters } from '@/components/AssignmentFilters';
 import { DashboardLayout, adminNavItems } from '@/components/DashboardLayout';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/lib/auth';
+import { isSuperAdminRole } from '@/lib/roles';
+import { adminAssignmentsKey, fetchAdminAssignments } from '@/lib/adminQueries';
 
 export default function AdminAssignmentsPage() {
-  const { user } = useAuth();
+  const { user, userRole } = useAuth();
+  const isSuper = isSuperAdminRole(userRole);
+  const scope = isSuper ? null : user?.id ?? null;
   const queryClient = useQueryClient();
 
   // SHARED CACHE: This uses the exact same query key as the Overview page!
   const { data: assignments = [], isLoading } = useQuery({
-    queryKey: ['admin-assignments-all'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('assignments')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return data || [];
-    },
+    queryKey: [...adminAssignmentsKey(scope)],
+    enabled: isSuper || !!user?.id,
+    queryFn: () => fetchAdminAssignments(scope),
     staleTime: 1000 * 60 * 5, // 5 minutes cache
   });
 
@@ -199,7 +197,7 @@ export default function AdminAssignmentsPage() {
   const toggleSelectAll = () => setSelectedAssignments(selectedAssignments.length === filteredAssignments.length ? [] : filteredAssignments.map(a => a.id));
 
   return (
-    <DashboardLayout title="Assignments Management" navItems={adminNavItems} activeTab="assignments">
+    <DashboardLayout title={isSuper ? "Assignments Management" : "My Assignments"} navItems={adminNavItems} activeTab="assignments">
       <div className="space-y-4 max-w-7xl mx-auto py-6">
 
         <div className="mb-6 flex flex-wrap gap-2">

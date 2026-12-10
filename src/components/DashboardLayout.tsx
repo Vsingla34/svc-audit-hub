@@ -1,6 +1,7 @@
 import React, { Suspense, createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
+import { isSuperAdminRole, isEmployerRole } from '@/lib/roles';
 import { Button } from '@/components/ui/button';
 import {
   LayoutDashboard,
@@ -16,7 +17,8 @@ import {
   X,
   BarChart,
   CheckSquare,
-  Users
+  Users,
+  UserCog
 } from 'lucide-react';
 
 // --- NAVIGATION CONFIGURATIONS ---
@@ -33,7 +35,18 @@ export const adminNavItems = [
   { title: 'Auditor Directory', href: '/admin/users', icon: Users, tabValue: 'users' },
 
   { title: 'Finance & Payments', href: '/admin/finance', icon: CreditCard, tabValue: 'finance' },
+  { title: 'Team & Roles', href: '/admin/roles', icon: UserCog, tabValue: 'roles' },
   { title: 'Map View', href: '/map', icon: MapPin, tabValue: 'map-view' },
+];
+
+// What an employer sees: the jobs he posted, the people who applied to them, and the public job list.
+export const employerNavItems = [
+  { title: 'Overview', href: '/admin/overview', icon: LayoutDashboard, tabValue: 'overview' },
+  { title: 'My Assignments', href: '/admin/assignments', icon: Briefcase, tabValue: 'assignments' },
+  { title: 'Applicants', href: '/admin/applications', icon: CheckSquare, tabValue: 'applications' },
+  { title: 'Attendance', href: '/admin/attendance', icon: Clock, tabValue: 'attendance' },
+  { title: 'Live Reports', href: '/admin/reports', icon: FileText, tabValue: 'reports' },
+  { title: 'Public Jobs', href: '/auditor/available-jobs', icon: Users, tabValue: 'available-jobs' },
 ];
 
 export const auditorNavItems = [
@@ -151,14 +164,19 @@ function Chrome({
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Admins get the full auditor workspace plus a separate "Only Admin Tabs" section.
-  const isAdmin = ['admin', 'super_admin'].includes(String(userRole).toLowerCase());
-  const sections: { label: string; adminOnly?: boolean; items: NavItem[] }[] = isAdmin
+  // Super admins get the full auditor workspace plus a separate "Only Admin Tabs" section.
+  // Employers get their own short menu. Employees get the auditor portal.
+  const isSuper = isSuperAdminRole(userRole);
+  const isEmployer = isEmployerRole(userRole);
+  const isAdmin = isSuper || isEmployer;
+  const sections: { label: string; adminOnly?: boolean; items: NavItem[] }[] = isSuper
     ? [
       { label: 'My Workspace', items: auditorNavItems },
       { label: 'Only Admin Tabs', adminOnly: true, items: adminNavItems },
     ]
-    : [{ label: 'Auditor Portal', items: navItems }];
+    : isEmployer
+      ? [{ label: 'Employer Portal', items: employerNavItems }]
+      : [{ label: 'Auditor Portal', items: navItems }];
 
   const handleLogout = async () => {
     await signOut();

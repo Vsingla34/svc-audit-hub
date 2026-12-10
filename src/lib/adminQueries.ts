@@ -5,7 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 const db = supabase as unknown as SupabaseClient;
 
 export const ADMIN_KEYS = {
-    assignments: ['admin-assignments-all'],
+    assignments: ['admin-assignments-all'],   // prefix; the full key adds the scope, see adminAssignmentsKey
     pendingKyc: ['pending-kyc-applications'],
     attendance: (filter: string) => ['admin-attendance', filter],
     jobApps: ['admin-job-applications'],
@@ -14,8 +14,19 @@ export const ADMIN_KEYS = {
     users: ['admin-users-directory'],
 } as const;
 
-export async function fetchAdminAssignments() {
-    const { data, error } = await supabase.from('assignments').select('*').order('created_at', { ascending: false });
+/** Cache key for the assignment list. Employers and super admins never share an entry. */
+export const adminAssignmentsKey = (scopeUserId?: string | null) =>
+    [...ADMIN_KEYS.assignments, scopeUserId ?? 'all'] as const;
+
+/**
+ * scopeUserId set  -> only assignments that person created (employers).
+ * scopeUserId null -> everything (super admins).
+ * The database enforces the same rule; this keeps public jobs by other employers out of the list.
+ */
+export async function fetchAdminAssignments(scopeUserId?: string | null) {
+    let q = supabase.from('assignments').select('*');
+    if (scopeUserId) q = q.eq('created_by', scopeUserId);
+    const { data, error } = await q.order('created_at', { ascending: false });
     if (error) throw error;
     return data || [];
 }
