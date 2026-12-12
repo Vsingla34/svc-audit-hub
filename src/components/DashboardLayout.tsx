@@ -187,7 +187,7 @@ function Chrome({
   };
 
   return (
-    <div className="relative isolate flex h-screen overflow-hidden bg-gradient-to-br from-indigo-100 via-sky-50 to-violet-100">
+    <div className="h-app relative isolate flex overflow-hidden bg-gradient-to-br from-indigo-100 via-sky-50 to-violet-100">
       {/* soft colour blobs give the glass panels something to blur */}
       <div aria-hidden className="pointer-events-none absolute -left-24 -top-24 -z-10 h-80 w-80 rounded-full bg-indigo-400/40 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -right-24 top-1/3 -z-10 h-96 w-96 rounded-full bg-fuchsia-300/40 blur-3xl" />
@@ -260,7 +260,7 @@ function Chrome({
       </aside>
 
       {/* MAIN CONTENT AREA */}
-      <main className="flex-1 flex flex-col h-screen overflow-hidden">
+      <main className="h-app flex-1 flex flex-col overflow-hidden">
         {/* HEADER */}
         <header className="z-10 flex h-16 shrink-0 items-center justify-between border-b border-white/60 bg-white/50 px-4 shadow-sm backdrop-blur-xl sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">

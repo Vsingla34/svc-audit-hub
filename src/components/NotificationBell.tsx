@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
-import { needsIOSInstall } from '@/lib/push';
+import { needsIOSInstall, foregroundPushActive } from '@/lib/push';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -139,7 +139,8 @@ export function NotificationBell() {
           setUnread((c) => c + 1);
           // App is open: show an in-app banner. When it is closed or in the background,
           // the phone's own notification (sent by the server) does the job instead.
-          if (document.visibilityState === 'visible') {
+          // On a phone with alerts on, the phone's notification bar already shows it.
+          if (document.visibilityState === 'visible' && !foregroundPushActive()) {
             toast.custom((id) => (
               <NativeBanner n={n} onOpen={() => { toast.dismiss(id); openNotification(n); }} />
             ), { duration: 6000, position: 'top-center' });

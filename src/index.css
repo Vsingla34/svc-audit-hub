@@ -477,3 +477,18 @@ button,
     scroll-behavior: auto !important;
   }
 }
+
+
+/* Full-height app shell that follows the phone browser's address bar / toolbar as it
+   shows and hides. 100vh is taller than the visible area on phones, which pushed the
+   bottom of the menu (and the page) behind the browser bar. */
+.h-app {
+  height: 100vh;
+  height: 100dvh;
+}
+
+@supports (height: 100svh) {
+  .h-app {
+    height: 100dvh;
+  }
+}
