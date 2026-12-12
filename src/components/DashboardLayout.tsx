@@ -3,6 +3,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { isSuperAdminRole, isEmployerRole } from '@/lib/roles';
 import { Button } from '@/components/ui/button';
+import { NotificationBell } from '@/components/NotificationBell';
+import { NotificationPrompt } from '@/components/NotificationPrompt';
 import {
   LayoutDashboard,
   Briefcase,
@@ -169,14 +171,16 @@ function Chrome({
   const isSuper = isSuperAdminRole(userRole);
   const isEmployer = isEmployerRole(userRole);
   const isAdmin = isSuper || isEmployer;
-  const sections: { label: string; adminOnly?: boolean; items: NavItem[] }[] = isSuper
-    ? [
-      { label: 'My Workspace', items: auditorNavItems },
-      { label: 'Only Admin Tabs', adminOnly: true, items: adminNavItems },
-    ]
-    : isEmployer
-      ? [{ label: 'Employer Portal', items: employerNavItems }]
-      : [{ label: 'Auditor Portal', items: navItems }];
+  const sections: { label: string; adminOnly?: boolean; items: NavItem[] }[] = !userRole
+    ? []
+    : isSuper
+      ? [
+        { label: 'My Workspace', items: auditorNavItems },
+        { label: 'Only Admin Tabs', adminOnly: true, items: adminNavItems },
+      ]
+      : isEmployer
+        ? [{ label: 'Employer Portal', items: employerNavItems }]
+        : [{ label: 'Auditor Portal', items: navItems }];
 
   const handleLogout = async () => {
     await signOut();
@@ -270,11 +274,14 @@ function Chrome({
               {title}
             </h1>
           </div>
-          <img
-            src="/logo.png"
-            alt="StockCheck360"
-            className="ml-3 h-8 w-auto max-w-[110px] shrink-0 object-contain drop-shadow-sm sm:h-9 sm:max-w-[140px]"
-          />
+          <div className="ml-3 flex shrink-0 items-center gap-3">
+            <NotificationBell />
+            <img
+              src="/logo.png"
+              alt="StockCheck360"
+              className="h-8 w-auto max-w-[110px] shrink-0 object-contain drop-shadow-sm sm:h-9 sm:max-w-[140px]"
+            />
+          </div>
         </header>
 
         {/* PAGE CONTENT */}
@@ -285,6 +292,7 @@ function Chrome({
         </div>
       </main>
 
+      <NotificationPrompt />
     </div>
   );
 }

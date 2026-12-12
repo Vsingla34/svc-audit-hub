@@ -137,46 +137,10 @@ export function CreateAssignmentDialog({ onAssignmentCreated }: { onAssignmentCr
 
       if (error) throw error;
 
-      // 2. IN-APP NOTIFICATIONS (Updates the web bell icon)
-      const { data: auditors } = await supabase
-        .from('auditor_profiles')
-        .select('user_id')
-        .eq('base_state', formData.state);
+      // Notifications (the bell and the phone push) are created by the database
+      // itself the moment the assignment is saved, see NOTIFICATIONS.sql.
 
-      if (auditors && auditors.length > 0) {
-        const notificationsToInsert = auditors.map(auditor => ({
-          user_id: auditor.user_id,
-          title: 'New Assignment Available',
-          message: `A new ${formData.audit_type} assignment is available in ${formData.city}, ${formData.state}.`,
-          type: 'info',
-          related_assignment_id: newAssignment.id
-        }));
-
-        const { error: notifError } = await supabase
-          .from('notifications')
-          .insert(notificationsToInsert);
-
-        if (notifError) {
-          console.error("Warning: Assignment created, but failed to insert in-app notifications:", notifError);
-        }
-      }
-
-      // 3. TARGETED PUSH NOTIFICATIONS (Triggers the Edge Function to ping phones)
-      // We don't await this so it processes silently in the background and doesn't freeze the Admin UI
-      supabase.functions.invoke('send-assignment-notification', {
-        body: {
-          city: formData.city,
-          state: formData.state,
-          clientName: formData.client_name,
-          auditType: formData.audit_type,
-          assignmentId: newAssignment.id
-        }
-      }).then(({ data, error }) => {
-        if (error) console.error("Push Notification Edge Function failed:", error);
-        else console.log("Push Broadcast successful:", data);
-      });
-
-      toast.success("Assignment created & notifications sent!");
+      toast.success("Assignment created. Matching auditors are being notified.");
       setOpen(false);
       onAssignmentCreated();
 

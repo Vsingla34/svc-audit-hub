@@ -1,78 +1,100 @@
+/* StockCheck360 Audit Flow: push notification service worker (v3)
+ *
+ * The server sends "data-only" messages, so this file decides how the
+ * notification looks. That is what makes it appear like a normal phone app's
+ * notification (app icon, small status-bar icon, action button, badge count)
+ * instead of a plain website alert.
+ */
 importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js');
 
-
 const firebaseConfig = {
-  apiKey:            "AIzaSyB_Bv6PVbPuThrXImzh5vtKfX6NKsiZqqw",
-  authDomain:        "audit-flow-stockcheck360.firebaseapp.com",
-  projectId:         "audit-flow-stockcheck360",
-  storageBucket:     "audit-flow-stockcheck360.firebasestorage.app",
+  apiKey: "AIzaSyB_Bv6PVbPuThrXImzh5vtKfX6NKsiZqqw",
+  authDomain: "audit-flow-stockcheck360.firebaseapp.com",
+  projectId: "audit-flow-stockcheck360",
+  storageBucket: "audit-flow-stockcheck360.firebasestorage.app",
   messagingSenderId: "17452550996",
-  appId:             "1:17452550996:web:433fab03a3c780604c96c1",
+  appId: "1:17452550996:web:433fab03a3c780604c96c1",
 };
-// ─────────────────────────────────────────────────────────────────────────────
 
 firebase.initializeApp(firebaseConfig);
 const messaging = firebase.messaging();
 
+const APP_NAME = 'Audit Flow';
 
-function showNotif(title, body, url, tag) {
-  return self.registration.showNotification(title || 'New Notification', {
-    body:               body || '',
-    icon:               '/favicon.ico',
-    badge:              '/favicon.ico',
-    tag:                tag || 'default',
-    renotify:           true,
-    requireInteraction: false,
-    vibrate:            [200, 100, 200],
-    data:               { url: url || '/' },
-  });
+function setBadge(count) {
+  try {
+    const n = Number(count);
+    if (!self.navigator || !self.navigator.setAppBadge) return;
+    if (n > 0) self.navigator.setAppBadge(n);
+    else if (self.navigator.clearAppBadge) self.navigator.clearAppBadge();
+  } catch (e) { /* not supported */ }
 }
 
+function showNotif(data) {
+  data = data || {};
+  const title = data.title || APP_NAME;
+  const options = {
+    body: data.body || '',
+    icon: '/icon-192.png',   // large app icon
+    badge: '/badge-96.png',   // small monochrome icon in the Android status bar
+    tag: data.tag || data.notification_id || 'audit-flow',
+    renotify: true,
+    requireInteraction: false,
+    silent: false,
+    timestamp: Date.now(),
+    vibrate: [120, 60, 120],
+    lang: 'en-IN',
+    actions: [{ action: 'open', title: 'Open' }],
+    data: { url: data.url || '/dashboard', id: data.notification_id || null },
+  };
+  if (data.image) options.image = data.image;
+  setBadge(data.badge);
+  return self.registration.showNotification(title, options);
+}
 
+// App closed or in the background: FCM wakes this worker and we draw the notification.
 messaging.onBackgroundMessage((payload) => {
-  console.log('[SW] onBackgroundMessage:', payload);
-  const title        = payload.notification?.title || payload.data?.title || 'New Notification';
-  const body         = payload.notification?.body  || payload.data?.body  || '';
-  const url          = payload.data?.url || '/';
-  const assignmentId = payload.data?.assignment_id;
-  return showNotif(title, body, url, assignmentId ? `assignment-${assignmentId}` : 'fcm-bg');
+  const d = Object.assign({}, payload.data || {});
+  if (payload.notification) {
+    d.title = d.title || payload.notification.title;
+    d.body = d.body || payload.notification.body;
+  }
+  return showNotif(d);
 });
 
+// The page can also ask us to show one (used by the test button).
 self.addEventListener('message', (event) => {
-  console.log('[SW] message received:', event.data);
-
-  if (!event.data || event.data.type !== 'SHOW_NOTIFICATION') return;
-
-  const { title, body, url, assignmentId } = event.data.payload || {};
-  const tag = assignmentId ? `assignment-${assignmentId}` : 'foreground-notif';
-
-  event.waitUntil(
-    showNotif(title, body, url, tag)
-      .then(() => console.log('[SW] showNotification done'))
-      .catch((e)  => console.error('[SW] showNotification error:', e))
-  );
+  const msg = event.data || {};
+  if (msg.type === 'SHOW_NOTIFICATION') {
+    const p = msg.payload || {};
+    event.waitUntil(showNotif({
+      title: p.title, body: p.body, url: p.url,
+      tag: p.assignmentId ? 'assignment-' + p.assignmentId : undefined,
+    }));
+  } else if (msg.type === 'SET_BADGE') {
+    setBadge(msg.count);
+  }
 });
 
-// ── 3. Notification click ─────────────────────────────────────────────────────
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || '/';
+  const info = event.notification.data || {};
+  const rel = info.url || '/dashboard';
+  const target = new URL(rel, self.location.origin).href;
 
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      for (const client of list) {
-        if ('focus' in client) {
-          client.focus();
-          if ('navigate' in client) client.navigate(targetUrl);
-          return;
-        }
-      }
-      if (clients.openWindow) return clients.openWindow(targetUrl);
-    })
-  );
+  event.waitUntil((async () => {
+    const list = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // Reuse the open app window and route inside it (no reload, so it is instant).
+    const existing = list.find((c) => c.url.startsWith(self.location.origin));
+    if (existing) {
+      await existing.focus().catch(() => { });
+      existing.postMessage({ type: 'NOTIFICATION_CLICK', url: rel, id: info.id });
+      return;
+    }
+    if (clients.openWindow) await clients.openWindow(target);
+  })());
 });
 
-// ── 4. Activate immediately (critical for first-install) ─────────────────────
-self.addEventListener('install',  (e) => { console.log('[SW] install');  e.waitUntil(self.skipWaiting()); });
-self.addEventListener('activate', (e) => { console.log('[SW] activate'); e.waitUntil(self.clients.claim()); });
+self.addEventListener('install', (e) => { e.waitUntil(self.skipWaiting()); });
+self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });
