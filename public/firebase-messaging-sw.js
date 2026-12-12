@@ -1,4 +1,4 @@
-/* StockCheck360 Audit Flow: push notification service worker (v3)
+/* StockCheck360 Audit Flow: push notification service worker (v4)
  *
  * The server sends "data-only" messages, so this file decides how the
  * notification looks. That is what makes it appear like a normal phone app's
@@ -95,6 +95,10 @@ self.addEventListener('notificationclick', (event) => {
     if (clients.openWindow) await clients.openWindow(target);
   })());
 });
+
+// Chrome only offers "Install app" when a service worker with a fetch handler is registered.
+// This one does not cache or change anything; requests go straight to the network.
+self.addEventListener('fetch', () => { });
 
 self.addEventListener('install', (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });

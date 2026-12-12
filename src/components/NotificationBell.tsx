@@ -140,7 +140,7 @@ export function NotificationBell() {
           // App is open: show an in-app banner. When it is closed or in the background,
           // the phone's own notification (sent by the server) does the job instead.
           // On a phone with alerts on, the phone's notification bar already shows it.
-          if (document.visibilityState === 'visible' && !foregroundPushActive()) {
+          if (document.visibilityState === 'visible' && !foregroundPushActive() && n.category !== 'test') {
             toast.custom((id) => (
               <NativeBanner n={n} onOpen={() => { toast.dismiss(id); openNotification(n); }} />
             ), { duration: 6000, position: 'top-center' });
@@ -190,10 +190,12 @@ export function NotificationBell() {
 
   const sendTest = async () => {
     setTesting(true);
-    const { error } = await db.rpc('sc_send_test_notification');
+    const { data, error } = await db.rpc('sc_send_test_notification');
     setTesting(false);
-    if (error) toast.error(error.message || 'Could not send a test');
-    else toast.success('Test sent. It should arrive in a moment.');
+    if (error) { toast.error(error.message || 'Could not send a test'); return; }
+    const devices = Number(data) || 0;
+    if (devices === 0) toast.error('No device is registered for alerts yet. Open the app on your phone, sign in and tap "Turn on notifications" there.');
+    else toast.success(`Test sent to ${devices} signed-in device${devices > 1 ? 's' : ''}. Check your phone's notification bar.`);
   };
 
   return (
