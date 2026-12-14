@@ -50,34 +50,23 @@ export default function AdminOverviewPage() {
 
   return (
     <DashboardLayout title={isSuper ? "Admin Dashboard Overview" : "Employer Overview"} navItems={adminNavItems} activeTab="overview">
-      <div className="mx-auto w-full min-w-0 max-w-[1600px] space-y-6">
+      <div className="mx-auto w-full min-w-0 max-w-[1600px] space-y-4 sm:space-y-6">
 
-        {/* Stats Grid */}
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-3xl">{stats.total}</CardTitle>
-              <CardDescription>Total Assignments</CardDescription>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-3xl text-blue-600">{stats.open}</CardTitle>
-              <CardDescription>Open Assignments</CardDescription>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-3xl text-amber-600">{stats.allotted}</CardTitle>
-              <CardDescription>In Progress</CardDescription>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-3xl text-green-600">{stats.completed}</CardTitle>
-              <CardDescription>Completed</CardDescription>
-            </CardHeader>
-          </Card>
+        {/* Stats Grid: 2x2 on phones, 4 across on desktop */}
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {[
+            { label: 'Total Assignments', value: stats.total, color: 'text-foreground' },
+            { label: 'Open Assignments', value: stats.open, color: 'text-blue-600' },
+            { label: 'In Progress', value: stats.allotted, color: 'text-amber-600' },
+            { label: 'Completed', value: stats.completed, color: 'text-green-600' },
+          ].map((c) => (
+            <Card key={c.label} className="min-w-0">
+              <CardHeader className="space-y-1 p-3.5 sm:space-y-1.5 sm:p-5 sm:pb-2">
+                <CardTitle className={`truncate text-2xl sm:text-3xl ${c.color}`}>{c.value}</CardTitle>
+                <CardDescription className="truncate text-xs sm:text-sm">{c.label}</CardDescription>
+              </CardHeader>
+            </Card>
+          ))}
         </div>
 
         {/* Analytics Component */}

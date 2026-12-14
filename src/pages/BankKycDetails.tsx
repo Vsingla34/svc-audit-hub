@@ -3,14 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
-import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { StepForm, Field, UploadBox, clearStepProgress, inputCls, type FormStep } from '@/components/StepForm';
+import { TermsCheckbox } from '@/components/TermsDialog';
+import { TERMS_VERSION } from '@/lib/terms';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
-const glass = 'rounded-2xl border border-white/50 bg-gradient-to-br from-white/50 via-white/25 to-white/10 shadow-[0_8px_32px_rgba(31,38,135,0.18),inset_0_1px_0_rgba(255,255,255,0.9),inset_0_-1px_0_rgba(255,255,255,0.2)] backdrop-blur-xl';
-const inputCls = 'h-11 w-full min-w-0 rounded-xl border-white/60 bg-white/30 text-base shadow-inner backdrop-blur-md placeholder:text-slate-500/70 focus-visible:bg-white/50 md:text-sm';
 
 const DOCS: { key: string; label: string; required: boolean; accept: string; idle: string }[] = [
   { key: 'aadhaar_front_url', label: 'Aadhaar front', required: true, accept: 'image/*,.pdf', idle: 'Upload file' },
@@ -26,6 +25,8 @@ export default function BankKycDetails() {
   const [saving, setSaving] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
   const [bankStatus, setBankStatus] = useState<string>('unverified');
+  const [showAcc, setShowAcc] = useState(false);
+  const [consent, setConsent] = useState(false);
 
   const [formData, setFormData] = useState({
     bank_account_no: '',
@@ -176,6 +177,9 @@ export default function BankKycDetails() {
       queryClient.invalidateQueries({ queryKey: ['bank-kyc-edit', user.id] });
       queryClient.invalidateQueries({ queryKey: ['bank-kyc'] });
       setBankStatus('pending');
+      setConsent(false);
+      clearStepProgress('bank-kyc');
+      try { await supabase.auth.updateUser({ data: { kyc_consent_at: new Date().toISOString(), kyc_consent_version: TERMS_VERSION } }); } catch { /* not critical */ }
       toast.success('Details saved! Submitted for Admin Approval.');
     } catch (error: any) {
       toast.error(error.message || 'Failed to save details');
@@ -192,12 +196,104 @@ export default function BankKycDetails() {
     );
   }
 
-  const field = (id: string, label: string, input: React.ReactNode) => (
-    <div className="min-w-0 space-y-1.5">
-      <Label htmlFor={id} className="text-sm font-medium text-slate-700">{label} <span className="text-red-500">*</span></Label>
-      {input}
-    </div>
-  );
+  const aadhaarDigits = formData.aadhaar_number.replace(/\D/g, '');
+  const accOk = formData.bank_account_no.replace(/\D/g, '').length >= 6;
+  const ifscOk = /^[A-Z]{4}0[A-Z0-9]{6}$/.test(formData.ifsc_code.trim().toUpperCase());
+  const panOk = /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(formData.pan_number.trim().toUpperCase());
+  const aadhaarOk = aadhaarDigits.length === 12;
+  const missingDocs = DOCS.filter((d) => d.required && !(formData as any)[d.key]);
+
+  const err = (show: boolean, bad: boolean, msg: string) => (show && bad ? msg : false);
+  const red = (show: boolean, bad: boolean) => (show && bad ? 'border-red-400' : '');
+
+  const steps: FormStep[] = [
+    {
+      id: 'bank', title: 'Bank account', short: 'Bank', hint: 'Where we send your payouts. The account must be in your name.',
+      validate: () => {
+        const p: string[] = [];
+        if (!accOk) p.push('Enter your bank account number.');
+        if (!ifscOk) p.push('Enter a valid IFSC code (11 characters, like HDFC0001234).');
+        return p;
+      },
+      content: ({ showErrors }) => (
+        <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2">
+          <Field label="Bank account number" required error={err(showErrors, !accOk, 'Please enter your account number')}>
+            <div className="relative">
+              <Input id="bank_account_no" name="bank_account_no" value={formData.bank_account_no} onChange={handleChange}
+                type={showAcc ? 'text' : 'password'} inputMode="numeric" autoComplete="off" placeholder="Enter account number"
+                className={`${inputCls} pr-16 ${red(showErrors, !accOk)}`} />
+              <button type="button" onClick={() => setShowAcc((v) => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-white/70">
+                {showAcc ? 'Hide' : 'Show'}
+              </button>
+            </div>
+          </Field>
+          <Field label="IFSC code" required error={err(showErrors, !ifscOk, 'IFSC has 11 characters, for example HDFC0001234')}>
+            <Input id="ifsc_code" name="ifsc_code" value={formData.ifsc_code}
+              onChange={(e) => setFormData((p) => ({ ...p, ifsc_code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') }))}
+              placeholder="e.g. HDFC0001234" maxLength={11} autoCapitalize="characters"
+              className={`${inputCls} uppercase ${red(showErrors, !ifscOk)}`} />
+            {formData.ifsc_code && ifscOk && <p className="pop text-xs font-medium text-emerald-700">Looks good ✓</p>}
+          </Field>
+        </div>
+      ),
+    },
+    {
+      id: 'identity', title: 'Identity', short: 'Identity', hint: 'PAN and Aadhaar, used to verify you and to report tax.',
+      validate: () => {
+        const p: string[] = [];
+        if (!panOk) p.push('Enter a valid PAN (like ABCDE1234F).');
+        if (!aadhaarOk) p.push('Enter your 12-digit Aadhaar number.');
+        return p;
+      },
+      content: ({ showErrors }) => (
+        <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2">
+          <Field label="PAN number" required error={err(showErrors, !panOk, 'PAN looks like ABCDE1234F')}>
+            <Input id="pan_number" name="pan_number" value={formData.pan_number}
+              onChange={(e) => setFormData((p) => ({ ...p, pan_number: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') }))}
+              placeholder="ABCDE1234F" maxLength={10} autoCapitalize="characters"
+              className={`${inputCls} uppercase ${red(showErrors, !panOk)}`} />
+            {formData.pan_number && panOk && <p className="pop text-xs font-medium text-emerald-700">Looks good ✓</p>}
+          </Field>
+          <Field label="Aadhaar number" required error={err(showErrors, !aadhaarOk, 'Aadhaar has 12 digits')}>
+            <Input id="aadhaar_number" name="aadhaar_number" value={formData.aadhaar_number}
+              onChange={(e) => {
+                const d = e.target.value.replace(/\D/g, '').slice(0, 12);
+                setFormData((p) => ({ ...p, aadhaar_number: d.replace(/(\d{4})(?=\d)/g, '$1 ') }));
+              }}
+              placeholder="1234 5678 9012" maxLength={14} inputMode="numeric"
+              className={`${inputCls} ${red(showErrors, !aadhaarOk)}`} />
+            {aadhaarOk && <p className="pop text-xs font-medium text-emerald-700">Looks good ✓</p>}
+          </Field>
+        </div>
+      ),
+    },
+    {
+      id: 'documents', title: 'Documents & consent', short: 'Documents', hint: 'Clear photos or PDFs, each under 5 MB.',
+      validate: () => {
+        const p: string[] = [];
+        if (missingDocs.length) p.push(`Upload: ${missingDocs.map((d) => d.label).join(', ')}.`);
+        if (!consent) p.push('Accept the KYC & data consent.');
+        return p;
+      },
+      content: ({ showErrors }) => (
+        <div className="space-y-6">
+          <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2">
+            {DOCS.map((d) => {
+              const value = (formData as any)[d.key] as string;
+              return (
+                <UploadBox key={d.key} label={d.label} required={d.required} hint={d.required ? undefined : 'optional'}
+                  accept={d.accept} idleText={d.idle} uploading={uploadingField === d.key} done={!!value}
+                  disabled={uploadingField !== null} error={showErrors && d.required && !value && 'Required'}
+                  onFile={(e) => handleFileUpload(e, d.key)} onView={() => handleViewDocument(value)} />
+              );
+            })}
+          </div>
+          <TermsCheckbox id="kyc-consent" kind="kyc" checked={consent} onChange={setConsent} error={showErrors && !consent} />
+        </div>
+      ),
+    },
+  ];
 
   return (
     <DashboardLayout title="Bank & KYC Details" navItems={auditorNavItems} activeTab="bank-kyc">
@@ -216,58 +312,15 @@ export default function BankKycDetails() {
           </Alert>
         )}
 
-        <section className={`${glass} min-w-0 p-5 sm:p-6`}>
-          <h2 className="text-lg font-semibold text-slate-900 sm:text-xl">Payout details &amp; KYC</h2>
-          <p className="mt-1 text-sm text-slate-600">Securely provide your banking information to receive audit payouts.</p>
-
-          <div className="mt-5 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-            {field('bank_account_no', 'Bank account number',
-              <Input id="bank_account_no" name="bank_account_no" value={formData.bank_account_no} onChange={handleChange} type="password" inputMode="numeric" autoComplete="off" placeholder="Enter account number" className={inputCls} />)}
-            {field('ifsc_code', 'IFSC code',
-              <Input id="ifsc_code" name="ifsc_code" value={formData.ifsc_code} onChange={handleChange} placeholder="e.g. HDFC0001234" maxLength={11} autoCapitalize="characters" className={`${inputCls} uppercase`} />)}
-            {field('pan_number', 'PAN number',
-              <Input id="pan_number" name="pan_number" value={formData.pan_number} onChange={handleChange} placeholder="ABCDE1234F" maxLength={10} autoCapitalize="characters" className={`${inputCls} uppercase`} />)}
-            {field('aadhaar_number', 'Aadhaar number',
-              <Input id="aadhaar_number" name="aadhaar_number" value={formData.aadhaar_number} onChange={handleChange} placeholder="1234 5678 9012" maxLength={14} inputMode="numeric" className={inputCls} />)}
-          </div>
-        </section>
-
-        <section className={`${glass} min-w-0 p-5 sm:p-6`}>
-          <h2 className="text-lg font-semibold text-slate-900 sm:text-xl">Document verification</h2>
-          <div className="mt-5 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {DOCS.map((d) => {
-              const value = (formData as any)[d.key] as string;
-              return (
-                <div key={d.key} className="min-w-0 space-y-2">
-                  <Label htmlFor={d.key} className="text-sm font-medium text-slate-700">
-                    {d.label} {d.required ? <span className="text-red-500">*</span> : <span className="text-xs font-normal text-muted-foreground">(optional)</span>}
-                  </Label>
-                  <label
-                    htmlFor={d.key}
-                    className={`flex h-24 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-2 text-center transition-colors ${value ? 'border-green-500/70 bg-green-50/50 hover:bg-green-50/80' : 'border-indigo-300/60 bg-white/25 backdrop-blur-md hover:bg-white/50'
-                      } ${uploadingField !== null ? 'pointer-events-none opacity-60' : ''}`}
-                  >
-                    {uploadingField === d.key ? <span className="animate-pulse text-sm text-muted-foreground">Uploading...</span>
-                      : value ? <><span className="text-sm font-medium text-green-700">Uploaded</span><span className="mt-0.5 text-[11px] text-muted-foreground">Tap to replace</span></>
-                        : <span className="text-sm font-medium">{d.idle}</span>}
-                  </label>
-                  <input id={d.key} type="file" accept={d.accept} className="sr-only" onChange={(e) => handleFileUpload(e, d.key)} disabled={uploadingField !== null} />
-                  {value && (
-                    <Button type="button" variant="outline" size="sm" onClick={() => handleViewDocument(value)} className="h-9 w-full rounded-lg border-indigo-200 bg-white/60 text-indigo-700 hover:bg-white/90">
-                      View document
-                    </Button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/60 bg-white/70 p-3 backdrop-blur-xl sm:static sm:z-auto sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-          <Button size="lg" className="h-12 w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 font-semibold shadow-lg hover:from-indigo-700 hover:to-violet-700 sm:ml-auto sm:flex sm:w-auto sm:px-10" onClick={handleSave} disabled={saving || uploadingField !== null}>
-            {saving ? 'Saving...' : bankStatus === 'pending' ? 'Update draft changes' : 'Submit for approval'}
-          </Button>
-        </div>
+        <StepForm
+          steps={steps}
+          storageKey="bank-kyc"
+          disabled={uploadingField !== null}
+          submitting={saving}
+          submittingLabel="Saving..."
+          submitLabel={bankStatus === 'pending' ? 'Update draft changes' : 'Submit for approval'}
+          onSubmit={handleSave}
+        />
       </div>
     </DashboardLayout>
   );

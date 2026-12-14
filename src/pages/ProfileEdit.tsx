@@ -6,28 +6,18 @@ import { supabase } from '@/integrations/supabase/client';
 import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
+import { StepForm, ToggleCard, UploadBox, type FormStep } from '@/components/StepForm';
 import { toast } from 'sonner';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 
-const glass = 'rounded-2xl border border-white/50 bg-gradient-to-br from-white/50 via-white/25 to-white/10 shadow-[0_8px_32px_rgba(31,38,135,0.18),inset_0_1px_0_rgba(255,255,255,0.9),inset_0_-1px_0_rgba(255,255,255,0.2)] backdrop-blur-xl';
 const inputCls = 'h-11 w-full min-w-0 rounded-xl border-white/60 bg-white/30 text-base shadow-inner backdrop-blur-md placeholder:text-slate-500/70 focus-visible:bg-white/50 md:text-sm';
 
-function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
-  return (
-    <section className={`${glass} min-w-0 p-5 sm:p-6`}>
-      <h3 className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold text-slate-900 sm:text-lg">
-        {title}
-        {note && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700">{note}</span>}
-      </h3>
-      <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
-    </section>
-  );
+function G({ children }: { children: React.ReactNode }) {
+  return <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>;
 }
 
-function Field({ label, hint, approval, wide, children }: { label: string; hint?: string; approval?: boolean; wide?: boolean; children: React.ReactNode }) {
+function Field({ label, hint, approval, wide, error, children }: { label: string; hint?: string; approval?: boolean; wide?: boolean; error?: string; children: React.ReactNode }) {
   return (
     <div className={`min-w-0 space-y-1.5 ${wide ? 'sm:col-span-2' : ''}`}>
       <Label className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-slate-700">
@@ -36,26 +26,10 @@ function Field({ label, hint, approval, wide, children }: { label: string; hint?
         {approval && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">Needs approval</span>}
       </Label>
       {children}
+      {error && <p role="alert" className="step-fwd text-xs font-medium text-red-600">{error}</p>}
     </div>
   );
 }
-
-function UploadBox({ label, approval, uploading, done, accept, idleText, onFile, disabled }: {
-  label: string; approval?: boolean; uploading: boolean; done: boolean; accept: string; idleText: string;
-  onFile: (e: React.ChangeEvent<HTMLInputElement>) => void; disabled: boolean;
-}) {
-  return (
-    <Field label={label} approval={approval}>
-      <label className={`flex h-28 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-indigo-300/60 bg-white/25 backdrop-blur-md text-center transition-colors hover:bg-white/80 sm:h-32 ${disabled ? 'pointer-events-none opacity-60' : ''}`}>
-        {uploading ? <span className="animate-pulse text-sm text-muted-foreground">Uploading...</span>
-          : done ? <span className="text-sm font-medium text-green-700">Uploaded · tap to replace</span>
-            : <span className="text-sm font-medium">{idleText}</span>}
-        <input type="file" accept={accept} className="sr-only" onChange={onFile} disabled={disabled} />
-      </label>
-    </Field>
-  );
-}
-
 
 export default function ProfileEdit() {
   const { user } = useAuth();
@@ -265,6 +239,74 @@ export default function ProfileEdit() {
     <Input type="number" inputMode="numeric" min={0} name={name} value={value} onChange={handleChange} className={inputCls} />
   );
 
+  const steps: FormStep[] = [
+    {
+      id: 'personal', title: 'Personal information', short: 'Personal', hint: 'Your name, phone and address.',
+      validate: () => (formData.full_name.trim() ? [] : ['Enter your full name.']),
+      content: ({ showErrors }) => (
+        <G>
+          <Field label="Full name" error={showErrors && !formData.full_name.trim() ? 'Please enter your name' : undefined}>
+            <Input name="full_name" value={formData.full_name} onChange={handleChange} autoComplete="name" className={`${inputCls} ${showErrors && !formData.full_name.trim() ? 'border-red-400' : ''}`} />
+          </Field>
+          <Field label="Phone number"><Input name="phone" type="tel" inputMode="tel" value={formData.phone} onChange={handleChange} autoComplete="tel" className={inputCls} /></Field>
+          <Field label="Full address" approval wide><Textarea name="address" value={formData.address} onChange={handleChange} className="min-h-[88px] w-full rounded-xl border-white/70 bg-white/70 text-base md:text-sm" /></Field>
+        </G>
+      ),
+    },
+    {
+      id: 'professional', title: 'Professional background', short: 'Professional', hint: 'Your skills, experience and registrations.',
+      content: () => (
+        <G>
+          <Field label="Core competency" approval><Input name="core_competency" value={formData.core_competency} onChange={handleChange} placeholder="e.g. Statutory Audit, Stock Audit" className={inputCls} /></Field>
+          <Field label="Years of experience">{num('experience_years', formData.experience_years)}</Field>
+          <Field label="PAN number"><Input name="pan_card" value={formData.pan_card} onChange={handleChange} maxLength={10} className={`${inputCls} uppercase`} /></Field>
+          <Field label="GST number" hint="optional"><Input name="gst_number" value={formData.gst_number} onChange={handleChange} maxLength={15} className={`${inputCls} uppercase`} /></Field>
+          <Field label="Qualifications" hint="comma separated" approval wide><Input name="qualifications" value={formData.qualifications} onChange={handleChange} placeholder="e.g. CA, B.Com, MBA" className={inputCls} /></Field>
+          <Field label="Other competencies" hint="comma separated" approval wide><Input name="competencies" value={formData.competencies} onChange={handleChange} placeholder="e.g. Tax Audit, Forensic Audit" className={inputCls} /></Field>
+        </G>
+      ),
+    },
+    {
+      id: 'location', title: 'Location & travel', short: 'Location', hint: 'Where you are based and where you will work.',
+      content: () => (
+        <G>
+          <Field label="Base state"><Input name="base_state" value={formData.base_state} onChange={handleChange} className={inputCls} /></Field>
+          <Field label="Base city"><Input name="base_city" value={formData.base_city} onChange={handleChange} className={inputCls} /></Field>
+          <Field label="Travel radius (km)">{num('willing_to_travel_radius', formData.willing_to_travel_radius)}</Field>
+          <Field label="Preferred states" hint="comma separated"><Input name="preferred_states" value={formData.preferred_states} onChange={handleChange} placeholder="e.g. Delhi, Haryana" className={inputCls} /></Field>
+          <Field label="Preferred cities" hint="comma separated" wide><Input name="preferred_cities" value={formData.preferred_cities} onChange={handleChange} placeholder="e.g. New Delhi, Gurgaon" className={inputCls} /></Field>
+        </G>
+      ),
+    },
+    {
+      id: 'team', title: 'Team & manpower', short: 'Team', hint: 'Changes here need admin approval.',
+      content: () => (
+        <div className="space-y-4">
+          <ToggleCard checked={formData.has_manpower} onChange={(v) => setFormData(prev => ({ ...prev, has_manpower: v }))}
+            title="I have a team" desc="Additional manpower available for large audits" />
+          {formData.has_manpower && (
+            <div className="step-fwd">
+              <Field label="Team size (people)">{num('manpower_count', formData.manpower_count)}</Field>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'documents', title: 'Profile documents', short: 'Documents', hint: 'Your photo and resume.',
+      content: () => (
+        <G>
+          <UploadBox label="Profile photo" accept="image/*" idleText="Upload image"
+            uploading={uploadingField === 'profile_photo_url'} done={!!formData.profile_photo_url}
+            onFile={(e) => handleFileUpload(e, 'profile_photo_url')} disabled={uploadingField !== null} />
+          <UploadBox label="Professional resume" hint="needs approval" accept=".pdf,.doc,.docx" idleText="Upload PDF / Doc"
+            uploading={uploadingField === 'resume_url'} done={!!formData.resume_url}
+            onFile={(e) => handleFileUpload(e, 'resume_url')} disabled={uploadingField !== null} />
+        </G>
+      ),
+    },
+  ];
+
   return (
     <DashboardLayout title="Edit Profile" navItems={auditorNavItems} activeTab="my-profile">
       <div className="mx-auto w-full max-w-4xl min-w-0 space-y-6 pb-24 sm:pb-6">
@@ -282,52 +324,16 @@ export default function ProfileEdit() {
           </Alert>
         )}
 
-        <Section title="Personal information">
-          <Field label="Full name"><Input name="full_name" value={formData.full_name} onChange={handleChange} autoComplete="name" className={inputCls} /></Field>
-          <Field label="Phone number"><Input name="phone" type="tel" inputMode="tel" value={formData.phone} onChange={handleChange} autoComplete="tel" className={inputCls} /></Field>
-          <Field label="Full address" approval wide><Textarea name="address" value={formData.address} onChange={handleChange} className="min-h-[88px] w-full rounded-xl border-white/70 bg-white/70 text-base md:text-sm" /></Field>
-        </Section>
-
-        <Section title="Professional background">
-          <Field label="Core competency" approval><Input name="core_competency" value={formData.core_competency} onChange={handleChange} placeholder="e.g. Statutory Audit, Stock Audit" className={inputCls} /></Field>
-          <Field label="Years of experience">{num('experience_years', formData.experience_years)}</Field>
-          <Field label="PAN number"><Input name="pan_card" value={formData.pan_card} onChange={handleChange} maxLength={10} className={`${inputCls} uppercase`} /></Field>
-          <Field label="GST number" hint="optional"><Input name="gst_number" value={formData.gst_number} onChange={handleChange} maxLength={15} className={`${inputCls} uppercase`} /></Field>
-          <Field label="Qualifications" hint="comma separated" approval wide><Input name="qualifications" value={formData.qualifications} onChange={handleChange} placeholder="e.g. CA, B.Com, MBA" className={inputCls} /></Field>
-          <Field label="Other competencies" hint="comma separated" approval wide><Input name="competencies" value={formData.competencies} onChange={handleChange} placeholder="e.g. Tax Audit, Forensic Audit" className={inputCls} /></Field>
-        </Section>
-
-        <Section title="Location & travel">
-          <Field label="Base state"><Input name="base_state" value={formData.base_state} onChange={handleChange} className={inputCls} /></Field>
-          <Field label="Base city"><Input name="base_city" value={formData.base_city} onChange={handleChange} className={inputCls} /></Field>
-          <Field label="Travel radius (km)">{num('willing_to_travel_radius', formData.willing_to_travel_radius)}</Field>
-          <Field label="Preferred states" hint="comma separated"><Input name="preferred_states" value={formData.preferred_states} onChange={handleChange} placeholder="e.g. Delhi, Haryana" className={inputCls} /></Field>
-          <Field label="Preferred cities" hint="comma separated" wide><Input name="preferred_cities" value={formData.preferred_cities} onChange={handleChange} placeholder="e.g. New Delhi, Gurgaon" className={inputCls} /></Field>
-        </Section>
-
-        <Section title="Team & manpower" note="Needs approval">
-          <div className="flex min-w-0 items-start gap-3 sm:col-span-2">
-            <Checkbox id="has_manpower" className="mt-0.5 h-5 w-5 shrink-0" checked={formData.has_manpower} onCheckedChange={(c) => setFormData(prev => ({ ...prev, has_manpower: !!c }))} />
-            <Label htmlFor="has_manpower" className="min-w-0 cursor-pointer leading-snug">I have a team / additional manpower available for large audits</Label>
-          </div>
-          {formData.has_manpower && <Field label="Team size (people)">{num('manpower_count', formData.manpower_count)}</Field>}
-        </Section>
-
-        <Section title="Profile documents">
-          <UploadBox label="Profile photo" accept="image/*" idleText="Upload image"
-            uploading={uploadingField === 'profile_photo_url'} done={!!formData.profile_photo_url}
-            onFile={(e) => handleFileUpload(e, 'profile_photo_url')} disabled={uploadingField !== null} />
-          <UploadBox label="Professional resume" approval accept=".pdf,.doc,.docx" idleText="Upload PDF / Doc"
-            uploading={uploadingField === 'resume_url'} done={!!formData.resume_url}
-            onFile={(e) => handleFileUpload(e, 'resume_url')} disabled={uploadingField !== null} />
-        </Section>
-
-        {/* Sticky on phones so Save is always reachable */}
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/60 bg-white/70 p-3 backdrop-blur-xl sm:static sm:z-auto sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-          <Button size="lg" className="h-12 w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 font-semibold shadow-lg hover:from-indigo-700 hover:to-violet-700 sm:ml-auto sm:flex sm:w-auto sm:px-10" onClick={handleSave} disabled={saving || uploadingField !== null}>
-            {saving ? 'Saving...' : profileStatus === 'pending' ? 'Update draft changes' : 'Save profile'}
-          </Button>
-        </div>
+        <StepForm
+          steps={steps}
+          storageKey="profile-edit"
+          freeJump
+          disabled={uploadingField !== null}
+          submitting={saving}
+          submittingLabel="Saving..."
+          submitLabel={profileStatus === 'pending' ? 'Update draft changes' : 'Save profile'}
+          onSubmit={handleSave}
+        />
       </div>
     </DashboardLayout>
   );

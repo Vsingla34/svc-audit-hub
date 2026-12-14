@@ -5,6 +5,7 @@ import { isSuperAdminRole, isEmployerRole } from '@/lib/roles';
 import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/components/NotificationBell';
 import { NotificationPrompt } from '@/components/NotificationPrompt';
+import { BRAND_LOGO } from '@/lib/brandLogo';
 import {
   LayoutDashboard,
   Briefcase,
@@ -277,9 +278,9 @@ function Chrome({
           <div className="ml-3 flex shrink-0 items-center gap-3">
             <NotificationBell />
             <img
-              src="/logo.png"
+              src={BRAND_LOGO}
               alt="StockCheck360"
-              className="h-8 w-auto max-w-[110px] shrink-0 object-contain drop-shadow-sm sm:h-9 sm:max-w-[140px]"
+              className="h-7 w-auto max-w-[110px] shrink-0 select-none object-contain sm:h-9 sm:max-w-[150px]" draggable={false}
             />
           </div>
         </header>

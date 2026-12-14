@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/reac
 import { BrowserRouter, Routes, Route, Navigate, useLocation, Outlet } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { AppShell } from "./components/DashboardLayout";
+import { TermsGate } from "./components/TermsGate";
 import { prefetchAuditorData, prefetchAdminData } from "./lib/prefetch";
 
 // 🔥 Added the import for the Push Notifications hook
@@ -180,9 +181,12 @@ const ProtectedShell = () => {
   if (!user) return <Navigate to="/auth" state={{ from: location }} replace />;
 
   return (
-    <AppShell>
-      <Outlet />
-    </AppShell>
+    <>
+      <AppShell>
+        <Outlet />
+      </AppShell>
+      <TermsGate />
+    </>
   );
 };
 

@@ -1,19 +1,16 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { useToast } from '@/hooks/use-toast';
-import { Upload, MapPin, FileText, Briefcase, Save, Send, AlertCircle, GraduationCap, Navigation, Plus, X, Pencil, Users, Smartphone, Laptop, Bike, CheckCircle2, ExternalLink } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Switch } from '@/components/ui/switch';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { toast } from 'sonner';
 import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
+import { StepForm, Field, Grid, Chip, NumberStepper, ToggleCard, UploadBox, clearStepProgress, glass, inputCls, type FormStep } from '@/components/StepForm';
+import { TermsCheckbox } from '@/components/TermsDialog';
+import { TERMS_VERSION } from '@/lib/terms';
+import { cn } from '@/lib/utils';
 
 const INDIAN_STATES = [
   'Andaman and Nicobar Islands', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar',
@@ -21,451 +18,504 @@ const INDIAN_STATES = [
   'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jammu and Kashmir', 'Jharkhand', 'Karnataka',
   'Kerala', 'Ladakh', 'Lakshadweep', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya',
   'Mizoram', 'Nagaland', 'Odisha', 'Puducherry', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu',
-  'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal'
+  'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
 ];
 
 const COMPETENCIES_LIST = [
-  "Assets Verification", "Stock Audits", "Accounting & Bookkeeping", "Financial Reporting & Finalization",
-  "MIS Reporting & Dashboards", "Accounts Payable (AP) Management", "Accounts Receivable (AR) Management",
-  "Bank Reconciliation & Cash Management", "Fixed Assets Accounting & FAR Management", "Inventory Accounting & Valuation",
-  "Costing & Management Accounting", "Budgeting, Forecasting & FP&A", "Virtual CFO / Finance Leadership",
-  "Working Capital & Cashflow Optimization", "Taxation – GST Compliance & Advisory", "Taxation – TDS/TCS Compliance & Advisory",
-  "Direct Tax Compliance & Tax Audit Support", "Bank Audits – Stock, Receivables & DP Assessment",
-  "Concurrent Audit (Banking Operations)", "Statutory Audit Support & Audit Readiness", "Internal Audit, IFC & Risk Management",
-  "SOP Drafting, Process Mapping & Controls Design", "Compliance Management & Regulatory Reporting",
-  "Payroll Processing & Statutory Payroll Compliance (PF/ESI/PT)", "Treasury & Fund Management",
-  "ERP/Accounting Software Implementation & Support", "Data Analytics & Automation (Excel/VBA/Power Query/Power BI)",
-  "Fraud Risk Assessment & Investigations Support", "Due Diligence & Transaction Advisory",
-  "Business Process Improvement & Lean Finance", "Governance, Documentation & Policy Frameworks", "Client Relationship & Engagement Management"
+  'Assets Verification', 'Stock Audits', 'Accounting & Bookkeeping', 'Financial Reporting & Finalization',
+  'MIS Reporting & Dashboards', 'Accounts Payable (AP) Management', 'Accounts Receivable (AR) Management',
+  'Bank Reconciliation & Cash Management', 'Fixed Assets Accounting & FAR Management', 'Inventory Accounting & Valuation',
+  'Costing & Management Accounting', 'Budgeting, Forecasting & FP&A', 'Virtual CFO / Finance Leadership',
+  'Working Capital & Cashflow Optimization', 'Taxation – GST Compliance & Advisory', 'Taxation – TDS/TCS Compliance & Advisory',
+  'Direct Tax Compliance & Tax Audit Support', 'Bank Audits – Stock, Receivables & DP Assessment',
+  'Concurrent Audit (Banking Operations)', 'Statutory Audit Support & Audit Readiness', 'Internal Audit, IFC & Risk Management',
+  'SOP Drafting, Process Mapping & Controls Design', 'Compliance Management & Regulatory Reporting',
+  'Payroll Processing & Statutory Payroll Compliance (PF/ESI/PT)', 'Treasury & Fund Management',
+  'ERP/Accounting Software Implementation & Support', 'Data Analytics & Automation (Excel/VBA/Power Query/Power BI)',
+  'Fraud Risk Assessment & Investigations Support', 'Due Diligence & Transaction Advisory',
+  'Business Process Improvement & Lean Finance', 'Governance, Documentation & Policy Frameworks', 'Client Relationship & Engagement Management',
 ];
+
+const QUICK_QUALIFICATIONS = ['CA', 'CMA', 'CS', 'B.Com', 'M.Com', 'MBA', 'CISA', 'DISA'];
+const RADIUS_PRESETS = [25, 50, 100, 250, 500];
+
+type FormData = {
+  profile_photo_url: string; qualifications: string[]; gst_number: string; resume_url: string;
+  experience_years: number; address: string; base_city: string; base_state: string; preferred_states: string[];
+  preferred_cities: string[]; willing_to_travel_radius: number; has_manpower: boolean; manpower_count: number;
+  competencies: string[]; core_competency: string; has_smartphone: boolean; has_laptop: boolean; has_bike: boolean;
+};
+
+const EMPTY: FormData = {
+  profile_photo_url: '', qualifications: [], gst_number: '', resume_url: '',
+  experience_years: 0, address: '', base_city: '', base_state: '', preferred_states: [],
+  preferred_cities: [], willing_to_travel_radius: 50, has_manpower: false, manpower_count: 0,
+  competencies: [], core_competency: '', has_smartphone: false, has_laptop: false, has_bike: false,
+};
+
+const STEP_KEY = 'profile-setup';
 
 export default function AuditorProfileSetup() {
   const { user } = useAuth();
-  const navigate = useNavigate();
-  const { toast } = useToast();
 
-  const [isLoaded, setIsLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
-  const [uploading, setUploading] = useState({ gst: false, resume: false, profilePhoto: false });
+  const [uploading, setUploading] = useState({ resume: false, profilePhoto: false });
+  const [isLoaded, setIsLoaded] = useState(false);
 
   const [profileStatus, setProfileStatus] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
 
-  const [formData, setFormData] = useState({
-    profile_photo_url: '', qualifications: [] as string[], gst_number: '', resume_url: '',
-    experience_years: 0, address: '', base_city: '', base_state: '', preferred_states: [] as string[],
-    preferred_cities: [] as string[], willing_to_travel_radius: 50, has_manpower: false, manpower_count: 0,
-    competencies: [] as string[], core_competency: '', has_smartphone: false, has_laptop: false, has_bike: false
-  });
-
+  const [formData, setFormData] = useState<FormData>(EMPTY);
   const [qualificationInput, setQualificationInput] = useState('');
+  const [compSearch, setCompSearch] = useState('');
+  const [stateSearch, setStateSearch] = useState('');
+  const [agreed, setAgreed] = useState(false);
 
+  const draftKey = user?.id ? `auditor_draft_${user.id}` : '';
+  const isEditable = (profileStatus !== 'approved' && profileStatus !== 'pending') || (profileStatus === 'approved' && isEditing);
+  const set = <K extends keyof FormData>(k: K, v: FormData[K]) => setFormData((p) => ({ ...p, [k]: v }));
+
+  /* keep a copy on this phone so a reload never loses what was typed */
   useEffect(() => {
-    if (user?.id && isLoaded) {
-      localStorage.setItem(`auditor_draft_${user.id}`, JSON.stringify(formData));
+    if (draftKey && isLoaded && isEditable) {
+      try { localStorage.setItem(draftKey, JSON.stringify(formData)); } catch { /* storage full or blocked */ }
     }
-  }, [formData, user?.id, isLoaded]);
-
-  useEffect(() => {
-    if (user?.id) loadProfile();
-  }, [user?.id]);
+  }, [formData, draftKey, isLoaded, isEditable]);
 
   const loadProfile = async () => {
     if (!user?.id) return;
-
-    let localData: any = null;
-    const cached = localStorage.getItem(`auditor_draft_${user.id}`);
-    if (cached) {
-      try { localData = JSON.parse(cached); } catch (e) { }
-    }
-
     const { data } = await supabase.from('auditor_profiles').select('*').eq('user_id', user.id).maybeSingle();
+    const db: any = data || {};
+    const status: string | null = data ? (db.profile_status || 'unverified') : null;
+    if (data) { setProfileStatus(status); setRejectionReason(db.rejection_reason ?? null); }
 
-    if (data) {
-      setProfileStatus(data.profile_status || 'unverified');
-      setRejectionReason(data.rejection_reason);
+    // an unsent draft on this phone wins over the saved copy, but only while the profile can be edited
+    let local: any = null;
+    if (status !== 'approved' && status !== 'pending') {
+      try { local = JSON.parse(localStorage.getItem(`auditor_draft_${user.id}`) || 'null'); } catch { local = null; }
     }
-
-    const dbData = data || {};
-
-    setFormData(prev => ({
-      profile_photo_url: prev.profile_photo_url || localData?.profile_photo_url || dbData.profile_photo_url || '',
-      qualifications: prev.qualifications.length ? prev.qualifications : (localData?.qualifications?.length ? localData.qualifications : dbData.qualifications || []),
-      gst_number: prev.gst_number || localData?.gst_number || dbData.gst_number || '',
-      resume_url: prev.resume_url || localData?.resume_url || dbData.resume_url || '',
-      experience_years: prev.experience_years ? prev.experience_years : (localData?.experience_years !== undefined ? localData.experience_years : dbData.experience_years || 0),
-      address: prev.address || localData?.address || dbData.address || '',
-      base_city: prev.base_city || localData?.base_city || dbData.base_city || '',
-      base_state: prev.base_state || localData?.base_state || dbData.base_state || '',
-      preferred_states: prev.preferred_states.length ? prev.preferred_states : (localData?.preferred_states?.length ? localData.preferred_states : dbData.preferred_states || []),
-      preferred_cities: prev.preferred_cities.length ? prev.preferred_cities : (localData?.preferred_cities?.length ? localData.preferred_cities : dbData.preferred_cities || []),
-      willing_to_travel_radius: prev.willing_to_travel_radius !== 50 ? prev.willing_to_travel_radius : (localData?.willing_to_travel_radius !== undefined ? localData.willing_to_travel_radius : dbData.willing_to_travel_radius || 50),
-      has_manpower: prev.has_manpower || localData?.has_manpower !== undefined ? localData.has_manpower : dbData.has_manpower || false,
-      manpower_count: prev.manpower_count ? prev.manpower_count : (localData?.manpower_count !== undefined ? localData.manpower_count : dbData.manpower_count || 0),
-      competencies: prev.competencies.length ? prev.competencies : (localData?.competencies?.length ? localData.competencies : dbData.competencies || []),
-      core_competency: prev.core_competency || localData?.core_competency || dbData.core_competency || '',
-      has_smartphone: prev.has_smartphone || localData?.has_smartphone !== undefined ? localData.has_smartphone : dbData.has_smartphone || false,
-      has_laptop: prev.has_laptop || localData?.has_laptop !== undefined ? localData.has_laptop : dbData.has_laptop || false,
-      has_bike: prev.has_bike || localData?.has_bike !== undefined ? localData.has_bike : dbData.has_bike || false
-    }));
-
+    const pick = (k: keyof FormData) => {
+      const l = local?.[k];
+      if (l !== undefined && l !== null && l !== '' && !(Array.isArray(l) && l.length === 0)) return l;
+      const d = db[k];
+      return d !== undefined && d !== null ? d : EMPTY[k];
+    };
+    setFormData({
+      profile_photo_url: pick('profile_photo_url'), qualifications: pick('qualifications'), gst_number: pick('gst_number'),
+      resume_url: pick('resume_url'), experience_years: Number(pick('experience_years')) || 0, address: pick('address'),
+      base_city: pick('base_city'), base_state: pick('base_state'), preferred_states: pick('preferred_states'),
+      preferred_cities: pick('preferred_cities'), willing_to_travel_radius: Number(pick('willing_to_travel_radius')) || 0,
+      has_manpower: !!pick('has_manpower'), manpower_count: Number(pick('manpower_count')) || 0,
+      competencies: pick('competencies'), core_competency: pick('core_competency'),
+      has_smartphone: !!pick('has_smartphone'), has_laptop: !!pick('has_laptop'), has_bike: !!pick('has_bike'),
+    });
     setIsLoaded(true);
   };
 
+  useEffect(() => { if (user?.id) loadProfile(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user?.id]);
+
+  /* ---------- uploads ---------- */
   const uploadFile = async (file: File, type: string) => {
     if (!user) return null;
     const key = type as keyof typeof uploading;
-
-    setUploading(prev => ({ ...prev, [key]: true }));
-
-    const fileExt = file.name.split('.').pop();
-    const fileName = `${user.id}/${type}_${Date.now()}.${fileExt}`;
-
+    setUploading((p) => ({ ...p, [key]: true }));
+    const ext = file.name.split('.').pop();
+    const fileName = `${user.id}/${type}_${Date.now()}.${ext}`;
     try {
-      const uploadPromise = supabase.storage.from('kyc-documents').upload(fileName, file, { upsert: true });
-      const timeoutPromise = new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Upload timed out. Connection is too slow.')), 30000));
-
-      const { error: uploadError } = await Promise.race([uploadPromise, timeoutPromise]);
-
-      if (uploadError) throw uploadError;
+      const up = supabase.storage.from('kyc-documents').upload(fileName, file, { upsert: true });
+      const timeout = new Promise<any>((_, rej) => setTimeout(() => rej(new Error('Upload timed out. Connection is too slow.')), 30000));
+      const { error } = await Promise.race([up, timeout]);
+      if (error) throw error;
       return fileName;
-    } catch (error: any) {
-      toast({ title: 'Upload failed', description: error.message || 'Network timeout', variant: 'destructive' });
+    } catch (e: any) {
+      toast.error(e.message || 'Upload failed');
       return null;
     } finally {
-      setUploading(prev => ({ ...prev, [key]: false }));
+      setUploading((p) => ({ ...p, [key]: false }));
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'gst' | 'resume' | 'profilePhoto') => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'resume' | 'profilePhoto') => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast({ title: 'File too large', description: 'Please upload a file smaller than 5MB.', variant: 'destructive' });
-      e.target.value = '';
-      return;
-    }
-
+    if (file.size > 5 * 1024 * 1024) { toast.error('File too large. Please upload a file smaller than 5MB.'); return; }
     const path = await uploadFile(file, type);
     if (path) {
-      setFormData(prev => {
-        const newState = {
-          ...prev,
-          [type === 'resume' ? 'resume_url' : type === 'profilePhoto' ? 'profile_photo_url' : 'gst_number']: path
-        };
-
-        // INSTANT SYNC: Force save to local storage immediately so it survives mobile tab reloads perfectly
-        if (user?.id) {
-          localStorage.setItem(`auditor_draft_${user.id}`, JSON.stringify(newState));
-        }
-
-        return newState;
+      setFormData((prev) => {
+        const next = { ...prev, [type === 'resume' ? 'resume_url' : 'profile_photo_url']: path };
+        if (draftKey) { try { localStorage.setItem(draftKey, JSON.stringify(next)); } catch { /* ignore */ } }
+        return next;
       });
-      toast({ title: 'File uploaded', description: 'Document safely stored.' });
+      toast.success('File uploaded');
     }
-
-    e.target.value = '';
   };
 
   const handleViewDocument = async (path: string) => {
     if (!path) return;
     try {
       if (path.startsWith('http')) { window.open(path, '_blank'); return; }
-      toast({ title: 'Opening...', description: 'Generating secure document link...' });
       const { data, error } = await supabase.storage.from('kyc-documents').createSignedUrl(path, 3600);
       if (error) throw error;
       if (data?.signedUrl) window.open(data.signedUrl, '_blank');
-    } catch (error: any) {
-      toast({ title: 'Error', description: 'Failed to load document preview.', variant: 'destructive' });
+    } catch {
+      toast.error('Could not open the file.');
     }
   };
 
-  const addQualification = () => {
-    if (qualificationInput.trim() && !formData.qualifications.includes(qualificationInput.trim())) {
-      setFormData(prev => ({ ...prev, qualifications: [...prev.qualifications, qualificationInput.trim()] }));
-      setQualificationInput('');
-    }
+  /* ---------- small helpers ---------- */
+  const addQualification = (raw?: string) => {
+    const q = (raw ?? qualificationInput).trim();
+    if (!q) return;
+    setFormData((p) => (p.qualifications.some((x) => x.toLowerCase() === q.toLowerCase()) ? p : { ...p, qualifications: [...p.qualifications, q] }));
+    if (raw === undefined) setQualificationInput('');
   };
-
-  const removeQualification = (qual: string) => {
-    setFormData(prev => ({ ...prev, qualifications: prev.qualifications.filter(q => q !== qual) }));
-  };
-
-  const toggleState = (state: string) => {
-    setFormData(prev => ({
-      ...prev,
-      preferred_states: prev.preferred_states.includes(state)
-        ? prev.preferred_states.filter(s => s !== state)
-        : [...prev.preferred_states, state],
+  const toggleQualification = (q: string) =>
+    setFormData((p) => ({
+      ...p,
+      qualifications: p.qualifications.some((x) => x.toLowerCase() === q.toLowerCase())
+        ? p.qualifications.filter((x) => x.toLowerCase() !== q.toLowerCase())
+        : [...p.qualifications, q],
     }));
-  };
 
-  const handleCompetencyToggle = (comp: string) => {
-    setFormData(prev => {
-      if (prev.competencies.includes(comp)) {
-        return {
-          ...prev,
-          competencies: prev.competencies.filter(c => c !== comp),
-          core_competency: prev.core_competency === comp ? '' : prev.core_competency
-        };
-      } else {
-        if (prev.competencies.length >= 5) {
-          setTimeout(() => toast({ title: 'Limit Reached', description: 'Maximum 5 competencies allowed.', variant: 'destructive' }), 0);
-          return prev;
-        }
-        return { ...prev, competencies: [...prev.competencies, comp] };
+  const toggleCompetency = (comp: string) => {
+    setFormData((p) => {
+      if (p.competencies.includes(comp)) {
+        const rest = p.competencies.filter((c) => c !== comp);
+        return { ...p, competencies: rest, core_competency: p.core_competency === comp ? (rest[0] || '') : p.core_competency };
       }
+      if (p.competencies.length >= 5) {
+        setTimeout(() => toast.error('You can pick up to 5 skills. Remove one to add another.'), 0);
+        return p;
+      }
+      return { ...p, competencies: [...p.competencies, comp], core_competency: p.core_competency || comp };
     });
   };
 
+  const toggleState = (s: string) =>
+    setFormData((p) => ({ ...p, preferred_states: p.preferred_states.includes(s) ? p.preferred_states.filter((x) => x !== s) : [...p.preferred_states, s] }));
+
+  const filteredComps = useMemo(() => {
+    const q = compSearch.trim().toLowerCase();
+    return q ? COMPETENCIES_LIST.filter((c) => c.toLowerCase().includes(q)) : COMPETENCIES_LIST;
+  }, [compSearch]);
+  const filteredStates = useMemo(() => {
+    const q = stateSearch.trim().toLowerCase();
+    return q ? INDIAN_STATES.filter((s) => s.toLowerCase().includes(q)) : INDIAN_STATES;
+  }, [stateSearch]);
+
+  /* ---------- saving ---------- */
   const handleSaveDraft = async () => {
     if (!user) return;
     setSavingDraft(true);
     const { error } = await supabase.from('auditor_profiles').upsert({
       user_id: user.id, ...formData,
       profile_status: profileStatus === 'approved' || profileStatus === 'pending' ? 'pending' : 'draft',
-    }, { onConflict: 'user_id' });
+    } as any, { onConflict: 'user_id' });
     setSavingDraft(false);
-
-    if (error) {
-      toast({ title: 'Error', description: error.message, variant: 'destructive' });
-    } else {
-      localStorage.removeItem(`auditor_draft_${user.id}`);
-      toast({ title: 'Draft saved', description: 'Your profile has been saved' });
-      if (profileStatus === 'approved') { setProfileStatus('pending'); setIsEditing(false); }
-    }
+    if (error) { toast.error(error.message); return; }
+    try { localStorage.removeItem(`auditor_draft_${user.id}`); } catch { /* ignore */ }
+    toast.success('Draft saved');
+    if (profileStatus === 'approved') { setProfileStatus('pending'); setIsEditing(false); }
   };
 
-  const handleSubmitForApproval = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const recordTerms = async () => {
+    if ((user as any)?.user_metadata?.terms_accepted_at) return;
+    try { await supabase.auth.updateUser({ data: { terms_accepted_at: new Date().toISOString(), terms_version: TERMS_VERSION } }); } catch { /* not critical */ }
+  };
+
+  const handleSubmit = async () => {
     if (!user) return;
-    if (!formData.resume_url) { toast({ title: 'Resume Required', description: 'You must upload a resume before submitting.', variant: 'destructive' }); return; }
-    if (!formData.base_city || !formData.base_state || !formData.address) { toast({ title: 'Incomplete profile', description: 'Fill all required location fields', variant: 'destructive' }); return; }
-    if (formData.competencies.length === 0 || !formData.core_competency) { toast({ title: 'Incomplete competencies', description: 'Select at least 1 competency and a core competency.', variant: 'destructive' }); return; }
-
     setLoading(true);
-    const { error } = await supabase.from('auditor_profiles').upsert({
-      user_id: user.id, ...formData, profile_status: 'pending',
-    }, { onConflict: 'user_id' });
+    const { error } = await supabase.from('auditor_profiles').upsert({ user_id: user.id, ...formData, profile_status: 'pending' } as any, { onConflict: 'user_id' });
     setLoading(false);
-
-    if (error) {
-      toast({ title: 'Error', description: error.message, variant: 'destructive' });
-    } else {
-      localStorage.removeItem(`auditor_draft_${user.id}`);
-      toast({ title: 'Profile submitted', description: 'Submitted for approval' });
-      setProfileStatus('pending');
-      setIsEditing(false);
-    }
+    if (error) { toast.error(error.message); return; }
+    await recordTerms();
+    try { localStorage.removeItem(`auditor_draft_${user.id}`); } catch { /* ignore */ }
+    clearStepProgress(STEP_KEY);
+    toast.success('Profile submitted for approval');
+    setProfileStatus('pending');
+    setIsEditing(false);
+    setAgreed(false);
   };
 
-  const getStatusBadge = () => {
+  const busy = uploading.resume || uploading.profilePhoto;
+  const ro = !isEditable;
+
+  /* ---------- the five steps ---------- */
+  const steps: FormStep[] = [
+    {
+      id: 'about', title: 'About you', short: 'About you', hint: 'Your photo, qualifications and experience.',
+      content: () => (
+        <div className="space-y-6">
+          <Grid>
+            <UploadBox label="Profile photo" hint="optional" accept="image/*" idleText="Tap to add a photo"
+              uploading={uploading.profilePhoto} done={!!formData.profile_photo_url} disabled={ro}
+              onFile={(e) => handleFileUpload(e, 'profilePhoto')} onView={() => handleViewDocument(formData.profile_photo_url)} />
+            <div className="space-y-5">
+              <Field label="Years of experience" required>
+                <NumberStepper value={formData.experience_years} onChange={(v) => set('experience_years', v)} max={70} suffix="yrs" disabled={ro} />
+              </Field>
+              <Field label="GST number" hint="optional, if you have one">
+                <Input value={formData.gst_number} onChange={(e) => set('gst_number', e.target.value.toUpperCase())} maxLength={15}
+                  placeholder="22AAAAA0000A1Z5" disabled={ro} className={cn(inputCls, 'uppercase')} />
+              </Field>
+            </div>
+          </Grid>
+
+          <Field label="Qualifications" hint="tap the ones you have, or add your own">
+            <div className="flex flex-wrap gap-2">
+              {QUICK_QUALIFICATIONS.map((q) => (
+                <Chip key={q} selected={formData.qualifications.some((x) => x.toLowerCase() === q.toLowerCase())} disabled={ro} onClick={() => toggleQualification(q)}>{q}</Chip>
+              ))}
+              {formData.qualifications.filter((q) => !QUICK_QUALIFICATIONS.some((x) => x.toLowerCase() === q.toLowerCase())).map((q) => (
+                <Chip key={q} selected disabled={ro} onClick={() => toggleQualification(q)}>{q} ×</Chip>
+              ))}
+            </div>
+            {!ro && (
+              <div className="mt-2 flex gap-2">
+                <Input value={qualificationInput} onChange={(e) => setQualificationInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addQualification(); } }}
+                  placeholder="Something else? e.g. Diploma in Forensic Audit" className={inputCls} />
+                <Button type="button" onClick={() => addQualification()} disabled={!qualificationInput.trim()}
+                  className="h-11 rounded-xl bg-indigo-600 px-5 hover:bg-indigo-700">Add</Button>
+              </div>
+            )}
+          </Field>
+        </div>
+      ),
+    },
+    {
+      id: 'skills', title: 'Your skills', short: 'Skills', hint: 'Pick up to 5, then mark the one you are best at.',
+      validate: () => {
+        const p: string[] = [];
+        if (formData.competencies.length === 0) p.push('Pick at least one skill.');
+        else if (!formData.core_competency) p.push('Tap one of your picked skills to mark it as your core skill.');
+        return p;
+      },
+      content: ({ showErrors }) => (
+        <div className="space-y-5">
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-sm font-medium text-slate-700">Your picks</span>
+              <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold transition-colors', formData.competencies.length >= 5 ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-700')}>
+                {formData.competencies.length} / 5
+              </span>
+            </div>
+            {formData.competencies.length === 0 ? (
+              <p className={cn('rounded-xl border border-dashed p-3 text-sm', showErrors ? 'border-red-400 bg-red-50/50 text-red-700' : 'border-indigo-200 text-slate-500')}>
+                Nothing picked yet. Choose from the list below.
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {formData.competencies.map((c) => {
+                    const core = formData.core_competency === c;
+                    return (
+                      <button key={c} type="button" disabled={ro} onClick={() => set('core_competency', c)} aria-pressed={core}
+                        className={cn('rounded-full border px-3.5 py-2 text-left text-sm font-medium leading-tight transition-all active:scale-95 disabled:pointer-events-none',
+                          core ? 'pop border-amber-300 bg-gradient-to-r from-amber-400 to-orange-400 text-white shadow-md shadow-amber-500/30'
+                            : 'border-indigo-200 bg-indigo-50/80 text-indigo-800 hover:bg-indigo-100')}>
+                        {core && <span className="mr-1.5 text-[11px] font-bold uppercase tracking-wide">Core</span>}{c}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-xs text-slate-500">Tap a pick to make it your <strong>core skill</strong>. This is what employers see first.</p>
+              </>
+            )}
+          </div>
+
+          <Field label="Add skills">
+            <Input value={compSearch} onChange={(e) => setCompSearch(e.target.value)} placeholder="Search skills, e.g. GST, stock, bank" className={inputCls} />
+            <div className="mt-2 flex max-h-72 flex-wrap gap-2 overflow-y-auto rounded-xl border border-white/70 bg-white/30 p-3">
+              {filteredComps.length === 0 && <p className="text-sm text-slate-500">No match. Try another word.</p>}
+              {filteredComps.map((c) => (
+                <Chip key={c} selected={formData.competencies.includes(c)} disabled={ro} onClick={() => toggleCompetency(c)}>{c}</Chip>
+              ))}
+            </div>
+          </Field>
+        </div>
+      ),
+    },
+    {
+      id: 'location', title: 'Where you work', short: 'Location', hint: 'So we can show you assignments near you.',
+      validate: () => {
+        const p: string[] = [];
+        if (!formData.address.trim()) p.push('Enter your full address.');
+        if (!formData.base_state) p.push('Choose your state.');
+        if (!formData.base_city.trim()) p.push('Enter your city.');
+        return p;
+      },
+      content: ({ showErrors }) => (
+        <div className="space-y-6">
+          <Field label="Full address" required error={showErrors && !formData.address.trim() && 'Please enter your address'}>
+            <Textarea value={formData.address} onChange={(e) => set('address', e.target.value)} disabled={ro} autoComplete="street-address"
+              placeholder="House / street, area, pincode"
+              className={cn('min-h-[88px] w-full rounded-xl border-white/60 bg-white/40 text-base md:text-sm', showErrors && !formData.address.trim() && 'border-red-400')} />
+          </Field>
+          <Grid>
+            <Field label="State" required error={showErrors && !formData.base_state && 'Please choose a state'}>
+              <select value={formData.base_state} onChange={(e) => set('base_state', e.target.value)} disabled={ro}
+                className={cn('flex h-11 w-full rounded-xl border border-white/60 bg-white/40 px-3 text-base shadow-inner md:text-sm', showErrors && !formData.base_state && 'border-red-400')}>
+                <option value="">Select state</option>
+                {INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </Field>
+            <Field label="City" required error={showErrors && !formData.base_city.trim() && 'Please enter your city'}>
+              <Input value={formData.base_city} onChange={(e) => set('base_city', e.target.value)} disabled={ro} autoComplete="address-level2"
+                className={cn(inputCls, showErrors && !formData.base_city.trim() && 'border-red-400')} />
+            </Field>
+          </Grid>
+
+          <Field label="How far will you travel?" hint="from your city">
+            <div className="mb-2 flex flex-wrap gap-2">
+              {RADIUS_PRESETS.map((r) => (
+                <Chip key={r} selected={formData.willing_to_travel_radius === r} disabled={ro} onClick={() => set('willing_to_travel_radius', r)}>{r} km</Chip>
+              ))}
+            </div>
+            <NumberStepper value={formData.willing_to_travel_radius} onChange={(v) => set('willing_to_travel_radius', v)} step={10} max={5000} suffix="km" disabled={ro} />
+          </Field>
+
+          <Field label="Other states you would work in" hint="optional">
+            <Input value={stateSearch} onChange={(e) => setStateSearch(e.target.value)} placeholder="Search a state" className={inputCls} />
+            <div className="mt-2 flex max-h-56 flex-wrap gap-2 overflow-y-auto rounded-xl border border-white/70 bg-white/30 p-3">
+              {filteredStates.map((s) => (
+                <Chip key={s} selected={formData.preferred_states.includes(s)} disabled={ro} onClick={() => toggleState(s)}>{s}</Chip>
+              ))}
+            </div>
+            {formData.preferred_states.length > 0 && <p className="mt-1 text-xs text-slate-500">{formData.preferred_states.length} selected</p>}
+          </Field>
+        </div>
+      ),
+    },
+    {
+      id: 'tools', title: 'Tools & team', short: 'Tools & team', hint: 'Takes ten seconds. Switch on what you have.',
+      content: () => (
+        <div className="space-y-3">
+          <ToggleCard checked={formData.has_smartphone} onChange={(v) => set('has_smartphone', v)} disabled={ro} title="Smartphone" desc="For check-in, photos and live reports" />
+          <ToggleCard checked={formData.has_laptop} onChange={(v) => set('has_laptop', v)} disabled={ro} title="Laptop" desc="For reports and working files" />
+          <ToggleCard checked={formData.has_bike} onChange={(v) => set('has_bike', v)} disabled={ro} title="Two-wheeler" desc="Helps with assignments spread across sites" />
+          <ToggleCard checked={formData.has_manpower} onChange={(v) => setFormData((p) => ({ ...p, has_manpower: v, manpower_count: v ? Math.max(1, p.manpower_count) : 0 }))} disabled={ro} title="I have a team" desc="Extra people available for large audits" />
+          {formData.has_manpower && (
+            <div className="step-fwd rounded-2xl border border-white/80 bg-white/40 p-4">
+              <Field label="How many people besides you?">
+                <NumberStepper value={formData.manpower_count} onChange={(v) => set('manpower_count', v)} min={1} max={500} disabled={ro} />
+              </Field>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'finish', title: 'Resume & submit', short: 'Resume & submit', hint: 'Last step. Add your resume and review.',
+      validate: () => {
+        const p: string[] = [];
+        if (!formData.resume_url) p.push('Upload your resume (PDF).');
+        if (!ro && !agreed) p.push('Accept the Terms & Conditions.');
+        return p;
+      },
+      content: ({ showErrors, goTo }) => (
+        <div className="space-y-6">
+          <UploadBox label="Resume" required hint="PDF" accept=".pdf" idleText="Tap to upload your resume"
+            uploading={uploading.resume} done={!!formData.resume_url} disabled={ro}
+            error={showErrors && !formData.resume_url && 'A resume is needed for approval'}
+            onFile={(e) => handleFileUpload(e, 'resume')} onView={() => handleViewDocument(formData.resume_url)} />
+
+          <div className={cn(glass, 'divide-y divide-white/60 p-0')}>
+            {[
+              { label: 'Experience', value: `${formData.experience_years} yrs`, to: 0 },
+              { label: 'Qualifications', value: formData.qualifications.join(', ') || 'None added', to: 0 },
+              { label: 'Core skill', value: formData.core_competency || 'Not chosen', to: 1 },
+              { label: 'Skills picked', value: `${formData.competencies.length} of 5`, to: 1 },
+              { label: 'Based in', value: [formData.base_city, formData.base_state].filter(Boolean).join(', ') || 'Not added', to: 2 },
+              { label: 'Will travel', value: `${formData.willing_to_travel_radius} km`, to: 2 },
+            ].map((r) => (
+              <div key={r.label} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-xs text-slate-500">{r.label}</p>
+                  <p className="truncate text-sm font-medium text-slate-900">{r.value}</p>
+                </div>
+                <button type="button" onClick={() => goTo(r.to)} className="shrink-0 text-sm font-semibold text-indigo-700 hover:underline">Edit</button>
+              </div>
+            ))}
+          </div>
+
+          {!ro && (
+            <TermsCheckbox id="terms-profile" checked={agreed} onChange={setAgreed} error={showErrors && !agreed} />
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const statusPill = (() => {
+    const base = 'rounded-full px-3 py-1 text-xs font-semibold';
     switch (profileStatus) {
-      case 'approved': return <Badge className="bg-green-500/10 text-green-600 border-green-500/20">Approved</Badge>;
-      case 'pending': return <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/20">Pending Approval</Badge>;
-      case 'rejected': return <Badge className="bg-red-500/10 text-red-600 border-red-500/20">Rejected</Badge>;
-      default: return <Badge variant="outline">Draft</Badge>;
+      case 'approved': return <span className={`${base} bg-emerald-100 text-emerald-800`}>Approved</span>;
+      case 'pending': return <span className={`${base} bg-amber-100 text-amber-800`}>Pending approval</span>;
+      case 'rejected': return <span className={`${base} bg-red-100 text-red-800`}>Rejected</span>;
+      default: return <span className={`${base} bg-slate-100 text-slate-700`}>Draft</span>;
     }
-  };
+  })();
 
-  const isEditable = (profileStatus !== 'approved' && profileStatus !== 'pending') || (profileStatus === 'approved' && isEditing);
+  const headerRight = (
+    <div className="flex items-center gap-2">
+      {statusPill}
+      {isEditable && (
+        <button type="button" onClick={handleSaveDraft} disabled={savingDraft || loading || busy}
+          className="rounded-full px-2.5 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-white/70 disabled:opacity-50">
+          {savingDraft ? 'Saving...' : 'Save draft'}
+        </button>
+      )}
+      {profileStatus === 'approved' && !isEditing && (
+        <button type="button" onClick={() => setIsEditing(true)} className="rounded-full bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700">
+          Edit profile
+        </button>
+      )}
+      {isEditing && (
+        <button type="button" onClick={() => { setIsEditing(false); loadProfile(); }} className="rounded-full px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-white/70">
+          Cancel
+        </button>
+      )}
+    </div>
+  );
+
+  const topNote = (
+    <div className="space-y-4 empty:hidden">
+      {profileStatus === 'rejected' && rejectionReason && (
+        <Alert variant="destructive" className="mb-4 rounded-2xl"><AlertTitle>Profile rejected</AlertTitle><AlertDescription>{rejectionReason}</AlertDescription></Alert>
+      )}
+      {profileStatus === 'pending' && (
+        <Alert className="mb-4 rounded-2xl border-white/50 border-l-4 border-l-blue-500 bg-blue-100/30 text-blue-900 backdrop-blur-2xl">
+          <AlertTitle>Submitted. We are reviewing it.</AlertTitle>
+          <AlertDescription>You will get a notification as soon as it is approved.</AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
 
   return (
     <DashboardLayout title="My Profile" navItems={auditorNavItems} activeTab="my-profile">
-      <div className="max-w-4xl mx-auto py-8">
-        <Card className="shadow-xl border-0 bg-card/80 backdrop-blur-sm overflow-hidden">
-          <CardHeader className="bg-gradient-to-r from-primary/5 to-primary/10 border-b border-border/50 pb-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-4">
-                <div className="h-12 w-12 rounded-xl bg-primary/10 flex items-center justify-center">
-                  <FileText className="h-6 w-6 text-primary" />
-                </div>
-                <div>
-                  <CardTitle className="text-xl font-bold">My Auditor Profile</CardTitle>
-                  <CardDescription>Manage your professional details</CardDescription>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                {getStatusBadge()}
-                {profileStatus === 'approved' && !isEditing && (
-                  <Button size="sm" variant="outline" onClick={() => setIsEditing(true)} className="gap-2">
-                    <Pencil className="h-3 w-3" /> Edit Profile
-                  </Button>
-                )}
-              </div>
-            </div>
-          </CardHeader>
-
-          <CardContent className="p-6 sm:p-8">
-            {profileStatus === 'rejected' && rejectionReason && (
-              <Alert variant="destructive" className="mb-8"><AlertTitle>Profile Rejected</AlertTitle><AlertDescription>{rejectionReason}</AlertDescription></Alert>
-            )}
-
-            <form onSubmit={handleSubmitForApproval} className="space-y-8">
-
-              <div className="space-y-4">
-                <h3 className="text-lg font-semibold flex items-center gap-2 border-b pb-2"><Users className="h-5 w-5 text-primary" /> Profile Photo (Optional)</h3>
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  <Input type="file" accept="image/*" onChange={(e) => handleFileUpload(e, 'profilePhoto')} disabled={!isEditable || uploading.profilePhoto} className="max-w-xs" />
-                  {uploading.profilePhoto && <span className="text-sm text-primary animate-pulse">Uploading...</span>}
-                  {formData.profile_photo_url && !uploading.profilePhoto && (
-                    <div className="flex items-center gap-3">
-                      <span className="text-sm font-medium text-green-600 flex items-center gap-1"><CheckCircle2 className="h-4 w-4" /> Uploaded</span>
-                      <Button type="button" variant="outline" size="sm" onClick={() => handleViewDocument(formData.profile_photo_url)} className="h-8 gap-1.5 text-primary border-primary/20 hover:bg-primary/5">
-                        <ExternalLink className="h-3.5 w-3.5" /> View Photo
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 pb-2 border-b border-border/50"><GraduationCap className="h-5 w-5 text-primary" /><h3 className="font-semibold text-lg">Qualifications</h3></div>
-                <div className="flex gap-2">
-                  <Input value={qualificationInput} onChange={(e) => setQualificationInput(e.target.value)} placeholder="Add qualification (e.g. CA)" disabled={!isEditable} />
-                  <Button type="button" onClick={addQualification} disabled={!isEditable} size="icon"><Plus className="h-4 w-4" /></Button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {formData.qualifications.map(q => (
-                    <Badge key={q} variant="secondary" className="cursor-pointer" onClick={() => isEditable && removeQualification(q)}>{q} {isEditable && <X className="h-3 w-3 ml-1" />}</Badge>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 pb-2 border-b border-border/50"><Briefcase className="h-5 w-5 text-primary" /><h3 className="font-semibold text-lg">Professional Info</h3></div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div>
-                    <Label>Experience (Years) *</Label>
-                    <Input type="text" inputMode="numeric" value={formData.experience_years} onChange={e => setFormData(prev => ({ ...prev, experience_years: parseInt(e.target.value.replace(/[^0-9]/g, '')) || 0 }))} disabled={!isEditable} required />
-                  </div>
-                  <div>
-                    <Label>GST Number</Label>
-                    <Input value={formData.gst_number} onChange={e => setFormData(prev => ({ ...prev, gst_number: e.target.value.toUpperCase() }))} disabled={!isEditable} />
-                  </div>
-                  <div>
-                    <Label className="font-bold block mb-2">Resume (PDF &lt; 5MB) *</Label>
-                    <Input type="file" accept=".pdf" onChange={e => handleFileUpload(e, 'resume')} disabled={!isEditable || uploading.resume} className="mb-2" />
-                    {uploading.resume && <span className="text-xs text-primary animate-pulse block mb-2">Uploading file, please wait...</span>}
-                    {formData.resume_url && !uploading.resume ? (
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs font-medium text-green-600 flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5" /> Uploaded</span>
-                        <Button type="button" variant="link" onClick={() => handleViewDocument(formData.resume_url)} className="h-auto p-0 text-primary text-xs flex items-center gap-1">
-                          <ExternalLink className="h-3.5 w-3.5" /> View Resume
-                        </Button>
-                      </div>
-                    ) : (
-                      !uploading.resume && <span className="text-xs text-destructive">Required for approval</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <h3 className="text-lg font-semibold flex items-center gap-2 border-b pb-2"><Users className="h-5 w-5 text-primary" /> Capabilities & Assets</h3>
-
-                <div className="p-4 border rounded bg-muted/10">
-                  <Label className="text-base mb-3 block">Assets Availability</Label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="flex items-center space-x-2">
-                      <Checkbox id="smartphone" checked={formData.has_smartphone} onCheckedChange={(c) => isEditable && setFormData(prev => ({ ...prev, has_smartphone: !!c }))} disabled={!isEditable} />
-                      <label htmlFor="smartphone" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 flex items-center gap-1"><Smartphone className="h-4 w-4 text-muted-foreground" /> Smartphone</label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox id="laptop" checked={formData.has_laptop} onCheckedChange={(c) => isEditable && setFormData(prev => ({ ...prev, has_laptop: !!c }))} disabled={!isEditable} />
-                      <label htmlFor="laptop" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 flex items-center gap-1"><Laptop className="h-4 w-4 text-muted-foreground" /> Laptop</label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox id="bike" checked={formData.has_bike} onCheckedChange={(c) => isEditable && setFormData(prev => ({ ...prev, has_bike: !!c }))} disabled={!isEditable} />
-                      <label htmlFor="bike" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 flex items-center gap-1"><Bike className="h-4 w-4 text-muted-foreground" /> Two-Wheeler (Bike)</label>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4 p-4 border rounded bg-muted/20 mt-2">
-                  <Label>Manpower Availability?</Label>
-                  <Switch checked={formData.has_manpower} onCheckedChange={c => isEditable && setFormData(prev => ({ ...prev, has_manpower: c }))} disabled={!isEditable} />
-                  {formData.has_manpower && (
-                    <Input type="number" min="1" className="w-24 ml-4" placeholder="Count" value={formData.manpower_count} onChange={e => setFormData(prev => ({ ...prev, manpower_count: parseInt(e.target.value) || 0 }))} disabled={!isEditable} />
-                  )}
-                </div>
-
-                <div>
-                  <Label className="mb-2 block">Competencies (Max 5) *</Label>
-                  <div className="h-48 overflow-y-auto border rounded p-4 grid grid-cols-1 md:grid-cols-2 gap-2 bg-muted/5">
-                    {COMPETENCIES_LIST.map(comp => (
-                      <div key={comp} className="flex items-start gap-2">
-                        <Checkbox className="mt-1" id={comp} checked={formData.competencies.includes(comp)} onCheckedChange={() => isEditable && handleCompetencyToggle(comp)} disabled={!isEditable} />
-                        <label htmlFor={comp} className="text-sm cursor-pointer leading-tight">{comp}</label>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {formData.competencies.length > 0 && (
-                  <div>
-                    <Label>Core Competency *</Label>
-                    <Select value={formData.core_competency || ''} onValueChange={v => setFormData(prev => ({ ...prev, core_competency: v }))} disabled={!isEditable}>
-                      <SelectTrigger><SelectValue placeholder="Select primary skill" /></SelectTrigger>
-                      <SelectContent>{formData.competencies.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
-                    </Select>
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 pb-2 border-b border-border/50"><MapPin className="h-5 w-5 text-primary" /><h3 className="font-semibold text-lg">Location</h3></div>
-
-                <div className="space-y-2">
-                  <Label>Full Address *</Label>
-                  <Input value={formData.address} onChange={e => setFormData(prev => ({ ...prev, address: e.target.value }))} placeholder="Full street address" disabled={!isEditable} required />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div>
-                    <Label>Base State *</Label>
-                    <select className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={formData.base_state} onChange={e => setFormData(prev => ({ ...prev, base_state: e.target.value }))} disabled={!isEditable} required>
-                      <option value="">Select State</option>
-                      {INDIAN_STATES.map(s => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <Label>Base City *</Label>
-                    <Input value={formData.base_city} onChange={e => setFormData(prev => ({ ...prev, base_city: e.target.value }))} disabled={!isEditable} required />
-                  </div>
-                </div>
-
-                <div>
-                  <Label>Willing to Travel (km radius) *</Label>
-                  <Input type="text" inputMode="numeric" className="max-w-xs" value={formData.willing_to_travel_radius} onChange={e => setFormData(prev => ({ ...prev, willing_to_travel_radius: parseInt(e.target.value.replace(/[^0-9]/g, '')) || 0 }))} disabled={!isEditable} required />
-                </div>
-
-                <div className="space-y-2">
-                  <Label>Preferred States</Label>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 h-40 overflow-y-auto border rounded p-2">
-                    {INDIAN_STATES.map(state => (
-                      <div key={state} className="flex items-center gap-2">
-                        <Checkbox checked={formData.preferred_states.includes(state)} onCheckedChange={() => isEditable && toggleState(state)} disabled={!isEditable} />
-                        <span className="text-xs">{state}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {isEditable && (
-                <div className="flex gap-4 pt-4">
-                  {isEditing && <Button type="button" variant="ghost" className="flex-1" onClick={() => { setIsEditing(false); loadProfile(); }}>Cancel</Button>}
-                  <Button type="button" variant="outline" className="flex-1" onClick={handleSaveDraft} disabled={savingDraft || loading || uploading.resume || uploading.profilePhoto}>Save Draft</Button>
-                  <Button type="submit" className="flex-1 bg-primary" disabled={loading || uploading.resume || uploading.profilePhoto}>Submit for KYC</Button>
-                </div>
-              )}
-            </form>
-          </CardContent>
-        </Card>
+      <div className="mx-auto w-full max-w-3xl py-4 sm:py-6">
+        {!isLoaded ? (
+          <div className={`${glass} animate-pulse p-8 text-center text-sm text-slate-600`}>Loading your profile...</div>
+        ) : (
+          <StepForm
+            steps={steps}
+            storageKey={STEP_KEY}
+            freeJump={ro}
+            disabled={busy}
+            submitting={loading}
+            submittingLabel="Submitting..."
+            submitLabel={isEditable ? 'Submit for approval' : null}
+            onSubmit={handleSubmit}
+            headerRight={headerRight}
+            topNote={topNote}
+          />
+        )}
       </div>
     </DashboardLayout>
   );
