@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -59,7 +60,8 @@ const STEP_KEY = 'profile-setup';
 
 
 export default function AuditorProfileSetup() {
-  const { user } = useAuth();
+  const { user, markProfileComplete } = useAuth();
+  const navigate = useNavigate();
 
   const [loading, setLoading] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
@@ -251,6 +253,9 @@ export default function AuditorProfileSetup() {
     setProfileStatus('pending');
     setIsEditing(false);
     setAgreed(false);
+    // The profile now exists: tell the app, then take the person to the jobs page to start applying.
+    markProfileComplete();
+    navigate('/auditor/available-jobs', { replace: true });
   };
 
   const busy = uploading.resume || uploading.profilePhoto;

@@ -10,11 +10,13 @@ interface AuthContextType {
   loading: boolean;
   userRole: string | null;
   isProfileComplete: boolean;
+  /** Call right after the profile is saved, so the app stops sending the person back to the form. */
+  markProfileComplete: () => void;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
-  user: null, session: null, loading: true, userRole: null, isProfileComplete: false, signOut: async () => { },
+  user: null, session: null, loading: true, userRole: null, isProfileComplete: false, markProfileComplete: () => { }, signOut: async () => { },
 });
 
 export const useAuth = () => useContext(AuthContext);
@@ -145,6 +147,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     });
   };
 
+  const markProfileComplete = () => setIsProfileComplete(true);
+
   useEffect(() => {
     let mounted = true;
 
@@ -212,11 +216,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setUser(currentSession?.user ?? null);
         activeSessionRef.current = currentSession;
 
-        if (currentSession?.user) {
-          await loadRole(currentSession.user.id, currentSession.user.email);
-        }
-
-        if (mounted && !isBackgroundReconnect) setLoading(false);
+        // Do the database reads AFTER this callback returns. The login call (OTP, password)
+        // waits for every listener to finish, so reading here made "Verify" hang for seconds
+        // and turned any hiccup into a false "verification failed" error.
+        const u = currentSession?.user;
+        window.setTimeout(async () => {
+          try {
+            if (u) await loadRole(u.id, u.email);
+          } catch (e) { console.error('Role load failed:', e); }
+          if (mounted && !isBackgroundReconnect) setLoading(false);
+        }, 0);
 
       } else if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
         setSession(currentSession);
@@ -297,7 +306,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, userRole, isProfileComplete, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, userRole, isProfileComplete, markProfileComplete, signOut }}>
       {children}
     </AuthContext.Provider>
   );

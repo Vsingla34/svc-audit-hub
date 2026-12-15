@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
@@ -251,9 +251,14 @@ export default function Auth() {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
 
+  // A brand-new account has no profile yet, so it goes straight to the profile form
+  // (everyone else goes to their dashboard).
+  const justSignedUp = useRef(false);
+  const verifying = useRef(false);
+
   useEffect(() => {
     if (user && !authLoading && mode !== 'reset') {
-      navigate('/dashboard');
+      navigate(justSignedUp.current ? '/profile-setup' : '/dashboard', { replace: true });
     }
   }, [user, authLoading, mode, navigate]);
 
@@ -364,7 +369,8 @@ export default function Auth() {
 
       if (data.session) {
         toast.success('Account created! Logging you in...');
-        navigate('/dashboard');
+        justSignedUp.current = true;
+        navigate('/profile-setup', { replace: true });
         return;
       }
 
@@ -386,29 +392,41 @@ export default function Auth() {
 
   const handleSignUpStep2 = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (verifying.current) return; // a code can only be used once, so never send it twice
     if (!validate(z.object({ otp: otpSchema }), { otp })) return;
 
+    verifying.current = true;
     setLoading(true);
 
     try {
-      const { data, error: verifyError } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: otp.trim(),
-        type: 'signup',
-      });
+      let signedIn = false;
+      try {
+        const { data, error: verifyError } = await supabase.auth.verifyOtp({
+          email: email.trim(),
+          token: otp.trim(),
+          type: 'signup',
+        });
+        if (verifyError) throw verifyError;
+        signedIn = !!data?.session;
+      } catch (err) {
+        // The code may have worked even though something after it complained (the account
+        // is created and signed in). Only show an error if there is really no session.
+        const { data: s } = await supabase.auth.getSession();
+        if (!s?.session) throw err;
+        signedIn = true;
+      }
 
-      if (verifyError) throw verifyError;
-
-      toast.success('Account verified and created successfully!');
-
-      // Explicitly navigate as soon as the token is verified
-      if (data?.session) {
-        navigate('/dashboard');
+      if (signedIn) {
+        justSignedUp.current = true;
+        toast.success('Email verified. Now complete your profile.');
+        navigate('/profile-setup', { replace: true });
       }
     } catch (error: any) {
       console.error(error);
-      toast.error(error.message || 'Invalid OTP or Verification Failed');
+      const msg = String(error?.message || '');
+      toast.error(/expired|invalid/i.test(msg) ? 'That code is not right or has expired. Check it, or tap Resend code.' : (msg || 'Verification failed. Please try again.'));
     } finally {
+      verifying.current = false;
       setLoading(false);
     }
   };
