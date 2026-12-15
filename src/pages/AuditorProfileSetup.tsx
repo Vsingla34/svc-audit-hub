@@ -8,6 +8,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { toast } from 'sonner';
 import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
 import { StepForm, Field, Grid, Chip, NumberStepper, ToggleCard, UploadBox, clearStepProgress, glass, inputCls, type FormStep } from '@/components/StepForm';
+import { readDraft, clearDraft, writeDraft, useDraftAutosave, firstTimeThisSession } from '@/lib/formDraft';
+import { AutoSavedNote } from '@/components/AutoSavedNote';
 import { TermsCheckbox } from '@/components/TermsDialog';
 import { TERMS_VERSION } from '@/lib/terms';
 import { cn } from '@/lib/utils';
@@ -55,6 +57,7 @@ const EMPTY: FormData = {
 
 const STEP_KEY = 'profile-setup';
 
+
 export default function AuditorProfileSetup() {
   const { user } = useAuth();
 
@@ -73,16 +76,16 @@ export default function AuditorProfileSetup() {
   const [stateSearch, setStateSearch] = useState('');
   const [agreed, setAgreed] = useState(false);
 
-  const draftKey = user?.id ? `auditor_draft_${user.id}` : '';
+  const draftKey = user?.id ? `profile-setup:${user.id}` : '';
+  const legacyDraftKey = user?.id ? `auditor_draft_${user.id}` : '';
+  const stepKey = user?.id ? `${STEP_KEY}:${user.id}` : STEP_KEY;
   const isEditable = (profileStatus !== 'approved' && profileStatus !== 'pending') || (profileStatus === 'approved' && isEditing);
   const set = <K extends keyof FormData>(k: K, v: FormData[K]) => setFormData((p) => ({ ...p, [k]: v }));
 
-  /* keep a copy on this phone so a reload never loses what was typed */
-  useEffect(() => {
-    if (draftKey && isLoaded && isEditable) {
-      try { localStorage.setItem(draftKey, JSON.stringify(formData)); } catch { /* storage full or blocked */ }
-    }
-  }, [formData, draftKey, isLoaded, isEditable]);
+  /* Keep everything typed on this device (every field, plus the half-typed qualification),
+     so a closed browser, a phone restart or a reload never loses it. */
+  const draftValue = useMemo(() => ({ ...formData, _qi: qualificationInput }), [formData, qualificationInput]);
+  const savedAt = useDraftAutosave(draftKey, draftValue, isLoaded && isEditable);
 
   const loadProfile = async () => {
     if (!user?.id) return;
@@ -91,17 +94,25 @@ export default function AuditorProfileSetup() {
     const status: string | null = data ? (db.profile_status || 'unverified') : null;
     if (data) { setProfileStatus(status); setRejectionReason(db.rejection_reason ?? null); }
 
-    // an unsent draft on this phone wins over the saved copy, but only while the profile can be edited
+    // An unsent draft on this device wins over the saved copy (unless the saved copy is newer,
+    // e.g. it was edited on another phone), but only while the profile can be edited.
     let local: any = null;
+    let localAt = 0;
     if (status !== 'approved' && status !== 'pending') {
-      try { local = JSON.parse(localStorage.getItem(`auditor_draft_${user.id}`) || 'null'); } catch { local = null; }
+      const found = readDraft<any>(draftKey, legacyDraftKey);
+      const dbAt = db.updated_at ? new Date(db.updated_at).getTime() : 0;
+      if (found && !(dbAt && dbAt > found.savedAt)) { local = found.data; localAt = found.savedAt; }
     }
     const pick = (k: keyof FormData) => {
-      const l = local?.[k];
-      if (l !== undefined && l !== null && l !== '' && !(Array.isArray(l) && l.length === 0)) return l;
+      // a value typed here counts even if it is empty or "off": the person may have cleared it on purpose
+      if (local && local[k] !== undefined && local[k] !== null) return local[k];
       const d = db[k];
       return d !== undefined && d !== null ? d : EMPTY[k];
     };
+    if (local && typeof local._qi === 'string') setQualificationInput(local._qi);
+    if (local && localAt && firstTimeThisSession(`profile-setup-${user.id}`)) {
+      toast.success('Welcome back. We kept what you had already filled in.');
+    }
     setFormData({
       profile_photo_url: pick('profile_photo_url'), qualifications: pick('qualifications'), gst_number: pick('gst_number'),
       resume_url: pick('resume_url'), experience_years: Number(pick('experience_years')) || 0, address: pick('address'),
@@ -146,7 +157,8 @@ export default function AuditorProfileSetup() {
     if (path) {
       setFormData((prev) => {
         const next = { ...prev, [type === 'resume' ? 'resume_url' : 'profile_photo_url']: path };
-        if (draftKey) { try { localStorage.setItem(draftKey, JSON.stringify(next)); } catch { /* ignore */ } }
+        // write straight away: the file is already uploaded, so never lose its path
+        if (draftKey) writeDraft(draftKey, { ...next, _qi: qualificationInput });
         return next;
       });
       toast.success('File uploaded');
@@ -216,7 +228,7 @@ export default function AuditorProfileSetup() {
     } as any, { onConflict: 'user_id' });
     setSavingDraft(false);
     if (error) { toast.error(error.message); return; }
-    try { localStorage.removeItem(`auditor_draft_${user.id}`); } catch { /* ignore */ }
+    clearDraft(draftKey, legacyDraftKey);
     toast.success('Draft saved');
     if (profileStatus === 'approved') { setProfileStatus('pending'); setIsEditing(false); }
   };
@@ -233,8 +245,8 @@ export default function AuditorProfileSetup() {
     setLoading(false);
     if (error) { toast.error(error.message); return; }
     await recordTerms();
-    try { localStorage.removeItem(`auditor_draft_${user.id}`); } catch { /* ignore */ }
-    clearStepProgress(STEP_KEY);
+    clearDraft(draftKey, legacyDraftKey);
+    clearStepProgress(stepKey);
     toast.success('Profile submitted for approval');
     setProfileStatus('pending');
     setIsEditing(false);
@@ -464,6 +476,7 @@ export default function AuditorProfileSetup() {
   const headerRight = (
     <div className="flex items-center gap-2">
       {statusPill}
+      {isEditable && <AutoSavedNote savedAt={savedAt} />}
       {isEditable && (
         <button type="button" onClick={handleSaveDraft} disabled={savingDraft || loading || busy}
           className="rounded-full px-2.5 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-white/70 disabled:opacity-50">
@@ -505,7 +518,7 @@ export default function AuditorProfileSetup() {
         ) : (
           <StepForm
             steps={steps}
-            storageKey={STEP_KEY}
+            storageKey={stepKey}
             freeJump={ro}
             disabled={busy}
             submitting={loading}

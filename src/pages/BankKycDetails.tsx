@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
@@ -6,6 +6,8 @@ import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { StepForm, Field, UploadBox, clearStepProgress, inputCls, type FormStep } from '@/components/StepForm';
+import { readDraft, clearDraft, useDraftAutosave, firstTimeThisSession } from '@/lib/formDraft';
+import { AutoSavedNote } from '@/components/AutoSavedNote';
 import { TermsCheckbox } from '@/components/TermsDialog';
 import { TERMS_VERSION } from '@/lib/terms';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -18,6 +20,8 @@ const DOCS: { key: string; label: string; required: boolean; accept: string; idl
   { key: 'cancelled_cheque_url', label: 'Cancelled cheque', required: true, accept: 'image/*,.pdf', idle: 'Upload file' },
   { key: 'upi_qr_url', label: 'UPI QR', required: false, accept: 'image/*', idle: 'Upload image' },
 ];
+
+const SENSITIVE = ['bank_account_no', 'pan_number', 'aadhaar_number'] as const;
 
 export default function BankKycDetails() {
   const { user } = useAuth();
@@ -39,6 +43,15 @@ export default function BankKycDetails() {
     aadhaar_front_url: '',
     aadhaar_back_url: ''
   });
+  const [baseJson, setBaseJson] = useState('');   // the form exactly as stored on the server
+
+  /* Kept on this device until submitted. The account number, PAN and Aadhaar are the exceptions:
+     they are held for this browser session only (a reload is safe, closing the browser wipes them). */
+  const draftKey = user?.id ? `bank-kyc:${user.id}` : '';
+  const stepKey = user?.id ? `bank-kyc:${user.id}` : 'bank-kyc';
+  const dirty = useMemo(() => !!baseJson && JSON.stringify(formData) !== baseJson, [formData, baseJson]);
+  const savedAt = useDraftAutosave(draftKey, formData, dirty, SENSITIVE);
+  useEffect(() => { if (draftKey && baseJson && !dirty) clearDraft(draftKey); }, [dirty, baseJson, draftKey]);
 
   // Cached + prefetched after login, so opening this page shows the form immediately.
   const { data: rows, isLoading: loading, isError } = useQuery({
@@ -67,7 +80,7 @@ export default function BankKycDetails() {
         return bankData?.[key] || '';
       };
 
-      setFormData({
+      const base = {
         bank_account_no: getValue('bank_account_no'),
         ifsc_code: getValue('ifsc_code'),
         pan_number: getValue('pan_number'),
@@ -77,7 +90,22 @@ export default function BankKycDetails() {
         upi_qr_url: getValue('upi_qr_url'),
         aadhaar_front_url: getValue('aadhaar_front_url'),
         aadhaar_back_url: getValue('aadhaar_back_url')
-      });
+      };
+      setBaseJson(JSON.stringify(base));
+      const found = user?.id ? readDraft<typeof base>(`bank-kyc:${user.id}`) : null;
+      if (found) {
+        const merged: any = { ...base };
+        (Object.keys(base) as (keyof typeof base)[]).forEach((k) => { if (found.data[k] !== undefined && found.data[k] !== null) merged[k] = found.data[k]; });
+        setFormData(merged);
+        if (JSON.stringify(merged) !== JSON.stringify(base) && firstTimeThisSession(`bank-kyc-${user!.id}`)) {
+          const missing = ['bank_account_no', 'pan_number', 'aadhaar_number'].some((k) => !merged[k] && !(base as any)[k]);
+          toast(missing ? 'Welcome back. Your progress is kept. Please re-enter your account, PAN and Aadhaar numbers (we never store those on the device).' : 'Welcome back. We kept your progress.', {
+            action: { label: 'Discard', onClick: () => { clearDraft(`bank-kyc:${user!.id}`); setFormData(base); } },
+          });
+        }
+      } else {
+        setFormData(base);
+      }
 
     }
   };
@@ -178,7 +206,8 @@ export default function BankKycDetails() {
       queryClient.invalidateQueries({ queryKey: ['bank-kyc'] });
       setBankStatus('pending');
       setConsent(false);
-      clearStepProgress('bank-kyc');
+      clearDraft(draftKey);
+      clearStepProgress(stepKey);
       try { await supabase.auth.updateUser({ data: { kyc_consent_at: new Date().toISOString(), kyc_consent_version: TERMS_VERSION } }); } catch { /* not critical */ }
       toast.success('Details saved! Submitted for Admin Approval.');
     } catch (error: any) {
@@ -314,7 +343,8 @@ export default function BankKycDetails() {
 
         <StepForm
           steps={steps}
-          storageKey="bank-kyc"
+          storageKey={stepKey}
+          headerRight={<AutoSavedNote savedAt={savedAt} />}
           disabled={uploadingField !== null}
           submitting={saving}
           submittingLabel="Saving..."

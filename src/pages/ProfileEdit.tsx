@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth';
@@ -7,11 +7,15 @@ import { DashboardLayout, auditorNavItems } from '@/components/DashboardLayout';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { StepForm, ToggleCard, UploadBox, type FormStep } from '@/components/StepForm';
+import { StepForm, ToggleCard, UploadBox, clearStepProgress, type FormStep } from '@/components/StepForm';
+import { readDraft, clearDraft, useDraftAutosave, firstTimeThisSession } from '@/lib/formDraft';
+import { AutoSavedNote } from '@/components/AutoSavedNote';
 import { toast } from 'sonner';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 
 const inputCls = 'h-11 w-full min-w-0 rounded-xl border-white/60 bg-white/30 text-base shadow-inner backdrop-blur-md placeholder:text-slate-500/70 focus-visible:bg-white/50 md:text-sm';
+
+const SENSITIVE = ['pan_card'] as const;
 
 function G({ children }: { children: React.ReactNode }) {
   return <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>;
@@ -40,6 +44,7 @@ export default function ProfileEdit() {
 
   const [profileStatus, setProfileStatus] = useState<string>('unverified');
   const [originalSensitiveData, setOriginalSensitiveData] = useState<any>({});
+  const [baseJson, setBaseJson] = useState('');   // the form exactly as stored on the server
 
   const [formData, setFormData] = useState({
     full_name: '', phone: '', qualifications: '', pan_card: '', gst_number: '',
@@ -48,6 +53,14 @@ export default function ProfileEdit() {
     has_manpower: false, manpower_count: 0, competencies: '', core_competency: '',
     address: '', resume_url: '', profile_photo_url: ''
   });
+
+  /* Everything typed here is kept on this device until it is saved, so a closed browser or
+     a phone restart never loses it. The PAN is kept for this browser session only. */
+  const draftKey = user?.id ? `profile-edit:${user.id}` : '';
+  const stepKey = user?.id ? `profile-edit:${user.id}` : 'profile-edit';
+  const dirty = useMemo(() => !!baseJson && JSON.stringify(formData) !== baseJson, [formData, baseJson]);
+  const savedAt = useDraftAutosave(draftKey, formData, dirty, SENSITIVE);
+  useEffect(() => { if (draftKey && baseJson && !dirty) clearDraft(draftKey); }, [dirty, baseJson, draftKey]);
 
   // Cached + prefetched after login, so opening this page shows the form immediately.
   const { data: rows, isLoading: loading, isError } = useQuery({
@@ -89,7 +102,7 @@ export default function ProfileEdit() {
         return isArray && Array.isArray(val) ? val.join(', ') : (val || '');
       };
 
-      setFormData({
+      const base = {
         full_name: profile?.full_name || '',
         phone: profile?.phone || '',
         qualifications: getValue('qualifications', true),
@@ -108,7 +121,22 @@ export default function ProfileEdit() {
         address: getValue('address'),
         resume_url: getValue('resume_url'),
         profile_photo_url: getValue('profile_photo_url')
-      });
+      };
+      setBaseJson(JSON.stringify(base));
+      // unsaved changes from an earlier visit on this device are put back on top
+      const found = user?.id ? readDraft<typeof base>(`profile-edit:${user.id}`) : null;
+      if (found) {
+        const merged: any = { ...base };
+        (Object.keys(base) as (keyof typeof base)[]).forEach((k) => { if (found.data[k] !== undefined && found.data[k] !== null) merged[k] = found.data[k]; });
+        setFormData(merged);
+        if (JSON.stringify(merged) !== JSON.stringify(base) && firstTimeThisSession(`profile-edit-${user!.id}`)) {
+          toast('Welcome back. We kept your unsaved changes.', {
+            action: { label: 'Discard', onClick: () => { clearDraft(`profile-edit:${user!.id}`); setFormData(base); } },
+          });
+        }
+      } else {
+        setFormData(base);
+      }
     }
   };
 
@@ -223,6 +251,8 @@ export default function ProfileEdit() {
         toast.success('Profile updated instantly!');
       }
 
+      clearDraft(draftKey);
+      clearStepProgress(stepKey);
       queryClient.invalidateQueries({ queryKey: ['profile-edit', user.id] });
       queryClient.invalidateQueries({ queryKey: ['auditor-profile'] });
       navigate('/dashboard');
@@ -326,7 +356,8 @@ export default function ProfileEdit() {
 
         <StepForm
           steps={steps}
-          storageKey="profile-edit"
+          storageKey={stepKey}
+          headerRight={<AutoSavedNote savedAt={savedAt} />}
           freeJump
           disabled={uploadingField !== null}
           submitting={saving}

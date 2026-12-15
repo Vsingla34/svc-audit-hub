@@ -33,8 +33,38 @@ export type FormStep = {
 };
 
 const KEY = (k: string) => `sc360_step_${k}`;
+const STEP_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+/**
+ * Brings the top of the form into view by scrolling ONLY the real scroll area.
+ * (element.scrollIntoView also scrolls "overflow: hidden" ancestors such as the app frame,
+ * which pushed the whole sidebar up and left a gap under it.)
+ */
+function scrollToTop(el: HTMLElement) {
+    const gap = 12;
+    let p = el.parentElement;
+    while (p && p !== document.body && p !== document.documentElement) {
+        const oy = getComputedStyle(p).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) {
+            const top = p.scrollTop + (el.getBoundingClientRect().top - p.getBoundingClientRect().top) - gap;
+            p.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+            return;
+        }
+        p = p.parentElement;
+    }
+    // the page itself scrolls (no inner scroll area)
+    window.scrollTo({ top: Math.max(0, window.scrollY + el.getBoundingClientRect().top - gap), behavior: 'smooth' });
+}
+
 export const clearStepProgress = (storageKey: string) => {
+    try { localStorage.removeItem(KEY(storageKey)); } catch { /* ignore */ }
     try { sessionStorage.removeItem(KEY(storageKey)); } catch { /* ignore */ }
+};
+const readStep = (storageKey: string): number => {
+    try {
+        const o = JSON.parse(localStorage.getItem(KEY(storageKey)) || 'null');
+        if (o && Number.isFinite(o.i) && Date.now() - (o.t || 0) < STEP_MAX_AGE) return o.i;
+    } catch { /* ignore */ }
+    return 0;
 };
 
 export function StepForm({
@@ -49,7 +79,7 @@ export function StepForm({
     submittingLabel?: string;
     /** let people open any step without being blocked by what is missing */
     freeJump?: boolean;
-    /** remembers the step if the phone reloads the page */
+    /** remembers the step on this device (survives closing the browser); include the user id in the key */
     storageKey?: string;
     /** stops Next/Submit while something is uploading */
     disabled?: boolean;
@@ -59,10 +89,8 @@ export function StepForm({
     const n = steps.length;
     const [index, setIndex] = useState(() => {
         if (!storageKey) return 0;
-        try {
-            const v = parseInt(sessionStorage.getItem(KEY(storageKey)) || '0', 10);
-            return Number.isFinite(v) && v >= 0 && v < n ? v : 0;
-        } catch { return 0; }
+        const v = readStep(storageKey);
+        return v >= 0 && v < n ? v : 0;
     });
     const [furthest, setFurthest] = useState(index);
     const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
@@ -75,9 +103,9 @@ export function StepForm({
     const last = index === n - 1;
 
     useEffect(() => {
-        if (storageKey) { try { sessionStorage.setItem(KEY(storageKey), String(index)); } catch { /* ignore */ } }
+        if (storageKey) { try { localStorage.setItem(KEY(storageKey), JSON.stringify({ i: index, t: Date.now() })); } catch { /* ignore */ } }
         if (first.current) { first.current = false; return; }
-        topRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        if (topRef.current) scrollToTop(topRef.current);
     }, [index, storageKey]);
 
     const fail = (_list?: string[]) => {
