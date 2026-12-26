@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, Outlet } from "rea
 import { AuthProvider, useAuth } from "./lib/auth";
 import { AppShell } from "./components/DashboardLayout";
 import { TermsGate } from "./components/TermsGate";
+import SharedJobLink from "./components/SharedJobLink";
 import { prefetchAuditorData, prefetchAdminData } from "./lib/prefetch";
 
 // 🔥 Added the import for the Push Notifications hook
@@ -198,6 +199,7 @@ function App() {
         <Sonner />
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <AuthProvider>
+            <SharedJobLink />
             <Suspense fallback={<GlobalLoader />}>
               <Routes>
                 <Route path="/" element={<Navigate to="/auth" replace />} />
@@ -241,4 +243,4 @@ function App() {
   );
 }
 
-export default App;
+export default App; 
