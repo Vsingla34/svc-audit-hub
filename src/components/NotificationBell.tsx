@@ -39,6 +39,13 @@ const timeAgo = (iso: string) => {
 
 const targetOf = (n: Notif) => n.link || (n.related_assignment_id ? `/assignment/${n.related_assignment_id}` : '/dashboard');
 
+// A plain page of this site, such as /download.html, is not one of the app's own screens,
+// so the browser has to load it. Other websites are never opened from here.
+const isSitePage = (url: string) => {
+  const u = new URL(url, window.location.origin);
+  return u.origin === window.location.origin && u.pathname.endsWith('.html');
+};
+
 function CategoryIcon({ n, className = 'h-4 w-4' }: { n: Pick<Notif, 'category' | 'type'>; className?: string }) {
   switch (n.category) {
     case 'assignment': return <Briefcase className={className} />;
@@ -111,7 +118,9 @@ export function NotificationBell() {
   const openNotification = useCallback((n: Notif) => {
     if (!n.read) markRead(n.id);
     setOpen(false);
-    navigate(targetOf(n));
+    const url = targetOf(n);
+    if (isSitePage(url)) window.location.assign(url);
+    else navigate(url);
   }, [markRead, navigate]);
 
   const markAllRead = async () => {
@@ -173,7 +182,9 @@ export function NotificationBell() {
     const onMessage = (ev: MessageEvent) => {
       if (ev.data?.type !== 'NOTIFICATION_CLICK') return;
       if (ev.data.id) markRead(ev.data.id);
-      navigate(ev.data.url || '/dashboard');
+      const url = ev.data.url || '/dashboard';
+      if (isSitePage(url)) window.location.assign(url);
+      else navigate(url);
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
