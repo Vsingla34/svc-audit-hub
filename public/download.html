@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download AuditFlow for Android</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #F5F6FF; color: #0F172A; line-height: 1.55; }
+  header { background: linear-gradient(135deg, #4F46E5, #7C3AED); color: #fff; padding: 40px 24px 84px; text-align: center; }
+  header h1 { font-size: 30px; letter-spacing: -0.02em; }
+  header p { color: #E0E7FF; margin-top: 6px; }
+  main { max-width: 440px; margin: -56px auto 40px; padding: 0 16px; }
+  .card { background: #fff; border-radius: 22px; padding: 24px; box-shadow: 0 16px 40px rgba(49, 46, 129, 0.14); }
+  .get { display: block; text-align: center; background: linear-gradient(135deg, #4F46E5, #7C3AED); color: #fff; font-weight: 700; text-decoration: none; padding: 15px; border-radius: 14px; }
+  .get[aria-disabled="true"] { background: #E2E8F0; color: #64748B; }
+  h2 { font-size: 15px; margin: 24px 0 10px; }
+  ol { padding-left: 20px; color: #475569; font-size: 14px; }
+  li { margin-bottom: 8px; }
+  .note { font-size: 13px; color: #64748B; margin-top: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AuditFlow</h1>
+  <p>StockCheck360 audit work, on your Android phone</p>
+</header>
+<main>
+  <div class="card">
+    <!-- Paste your Google Drive share link between the quotes on the next line. -->
+    <a class="get" id="get" href="https://drive.google.com/file/d/14HeJ6Aft4hPFYwwcPDSCoBzwjccTvbvk/view?usp=sharing" rel="noopener">Download the app</a>
+    <h2>How to install</h2>
+    <ol>
+      <li>Tap <b>Download the app</b>, then download the file from Google Drive.</li>
+      <li>Open the downloaded file.</li>
+      <li>If your phone asks, allow your browser or Drive to install apps, then go back.</li>
+      <li>Tap <b>Install</b>, or <b>Update</b> if you already have the app.</li>
+    </ol>
+    <p class="note">Only download AuditFlow from this page. Updating keeps you signed in.</p>
+  </div>
+</main>
+<script>
+  var a = document.getElementById('get');
+  if (a.getAttribute('href').indexOf('https://') !== 0) {
+    a.removeAttribute('href');
+    a.setAttribute('aria-disabled', 'true');
+    a.textContent = 'Download coming soon';
+  }
+</script>
+</body>
+</html>
