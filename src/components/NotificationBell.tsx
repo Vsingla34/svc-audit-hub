@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Bell, BellRing, Briefcase, CheckCheck, CreditCard, FileText, Info, ShieldCheck, Send } from 'lucide-react';
+import { Bell, BellRing, Briefcase, CheckCheck, Clock, CreditCard, FileText, Info, ShieldCheck, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
@@ -52,6 +52,9 @@ function CategoryIcon({ n, className = 'h-4 w-4' }: { n: Pick<Notif, 'category' 
     case 'application': return <FileText className={className} />;
     case 'kyc': return <ShieldCheck className={className} />;
     case 'payment': return <CreditCard className={className} />;
+    case 'report': return <FileText className={className} />;
+    case 'attendance': return <Clock className={className} />;
+    case 'deadline': return <Clock className={className} />;
     case 'test': return <BellRing className={className} />;
     default: return <Info className={className} />;
   }
