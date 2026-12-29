@@ -270,36 +270,19 @@ export default function AdminApplicationsPage() {
 
       await supabase.from('applications').update({ status: 'accepted' }).eq('id', applicationId);
 
-      await supabase.from('notifications').insert({
-        user_id: auditorId,
-        title: 'Application Accepted! 🎉',
-        message: `You have been selected for the audit of ${assignment?.client_name || 'Client'} in ${assignment?.city || 'Location'}. Check 'My Assignments' for details.`,
-        type: 'success',
-        related_assignment_id: assignmentId,
-        read: false
-      });
+      // Nobody is told from here. The database sends the chosen auditor and
+      // everyone else the outcome, so people on the older app build hear it too.
 
-      // Reject the rest only once every seat is filled.
+      // Close the rest only once every seat is filled.
       if (seatsFullAfterThis) {
         const { data: rejectedApps } = await supabase
           .from('applications')
-          .select('id, auditor_id')
+          .select('id')
           .eq('assignment_id', assignmentId)
           .neq('id', applicationId)
-          .neq('status', 'accepted');
+          .eq('status', 'pending');
         if (rejectedApps && rejectedApps.length > 0) {
-          const rejectedIds = rejectedApps.map(a => a.id);
-          await supabase.from('applications').update({ status: 'rejected' }).in('id', rejectedIds);
-
-          const notifications = rejectedApps.map(app => ({
-            user_id: app.auditor_id,
-            title: 'Application Update',
-            message: `Thank you for your interest in ${assignment?.client_name || 'the client'}. Another auditor was selected for this assignment.`,
-            type: 'info',
-            related_assignment_id: assignmentId,
-            read: false
-          }));
-          await supabase.from('notifications').insert(notifications);
+          await supabase.from('applications').update({ status: 'rejected' }).in('id', rejectedApps.map(a => a.id));
         }
       }
 
@@ -314,11 +297,12 @@ export default function AdminApplicationsPage() {
   };
 
   const handleDeleteApplication = async (applicationId: string) => {
-    if (!confirm('Are you sure you want to reject this application?')) return;
+    if (!confirm('Reject this application? The auditor will be told they were not selected.')) return;
     try {
-      const { error } = await supabase.from('applications').delete().eq('id', applicationId);
+      // Marked, not deleted: the auditor keeps the record and the database tells them politely.
+      const { error } = await supabase.from('applications').update({ status: 'rejected' }).eq('id', applicationId);
       if (error) throw error;
-      toast.success('Application rejected.');
+      toast.success('Application rejected. The auditor has been told.');
       setAppDetailOpen(false);
       fetchJobApplications();
     } catch (error: any) { toast.error(error.message); }

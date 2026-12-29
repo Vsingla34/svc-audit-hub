@@ -50,14 +50,23 @@ export function DeadlineReminders() {
     }
   };
 
+  /** Reaches the auditors' phones, and the rest of their team, for every job overdue or due within 7 days. */
   const sendDeadlineReminders = async () => {
     setSendingReminders(true);
     try {
-      const { data, error } = await supabase.functions.invoke('send-deadline-reminder');
+      const { data, error } = await supabase.rpc('sc_send_deadline_reminders' as any);
 
-      if (error) throw error;
+      if (error) {
+        if (error.code === 'PGRST202' || /sc_send_deadline_reminders/.test(error.message || '')) {
+          throw new Error('Reminders are not set up on the database yet. Run WORK_NOTIFICATIONS.sql in the Supabase SQL editor.');
+        }
+        throw error;
+      }
 
-      toast.success(data?.message || 'Deadline reminders sent successfully!');
+      const result = data as any;
+      if (result?.sent) toast.success(result.message);
+      else toast.info(result?.message || 'Nothing to send.');
+      fetchDeadlines();
     } catch (error: any) {
       toast.error(error.message || 'Failed to send reminders');
     } finally {
