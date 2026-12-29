@@ -5,6 +5,7 @@ import { isSuperAdminRole, isEmployerRole } from '@/lib/roles';
 import { Button } from '@/components/ui/button';
 import { NotificationBell } from '@/components/NotificationBell';
 import { NotificationPrompt } from '@/components/NotificationPrompt';
+import { AppDownloadBar } from '@/components/AppDownloadBar';
 import { BRAND_LOGO } from '@/lib/brandLogo';
 import {
   LayoutDashboard,
@@ -262,6 +263,9 @@ function Chrome({
 
       {/* MAIN CONTENT AREA */}
       <main className="h-app flex-1 flex flex-col overflow-hidden">
+        {/* GET THE ANDROID APP */}
+        <AppDownloadBar />
+
         {/* HEADER */}
         <header className="z-10 flex h-16 shrink-0 items-center justify-between border-b border-white/60 bg-white/50 px-4 shadow-sm backdrop-blur-xl sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
