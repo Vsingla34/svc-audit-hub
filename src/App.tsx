@@ -53,6 +53,7 @@ const AuditorProfileSetup = lazyPage("AuditorProfileSetup", () => import("./page
 const ProfileEdit = lazyPage("ProfileEdit", () => import("./pages/ProfileEdit"));
 const BankKycDetails = lazyPage("BankKycDetails", () => import("./pages/BankKycDetails"));
 const PaymentsDashboard = lazyPage("PaymentsDashboard", () => import("./pages/PaymentsDashboard"));
+const InvoicePage = lazyPage("InvoicePage", () => import("./pages/InvoicePage"));
 const MapView = lazyPage("MapView", () => import("./pages/MapView"));
 const AssignmentDetail = lazyPage("AssignmentDetail", () => import("./pages/AssignmentDetail"));
 const NotFound = lazyPage("NotFound", () => import("./pages/NotFound"));
@@ -204,6 +205,7 @@ function App() {
               <Routes>
                 <Route path="/" element={<Navigate to="/auth" replace />} />
                 <Route path="/auth" element={<Auth />} />
+                <Route path="/invoice/:id" element={<ProtectedRoute><InvoicePage /></ProtectedRoute>} />
 
                 <Route element={<ProtectedShell />}>
                   <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
@@ -243,4 +245,4 @@ function App() {
   );
 }
 
-export default App; 
+export default App;
